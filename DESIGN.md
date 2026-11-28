@@ -16,7 +16,8 @@ SSI FastConnect (lịch ngày, sổ lệnh dự phòng) ┴→ bộ ghi → SQLi
 ```
 - **Bộ ghi và bảng điều khiển là hai phần riêng.** Bộ ghi giữ mật khẩu trong bộ nhớ và ghi dữ liệu; bảng điều khiển chỉ ĐỌC `market.db`.
 - **Bộ ghi SSI chạy song song, không nằm trong `run_live.py`:** `scripts/record_ssi.py` mở ở cửa sổ riêng để có sổ lệnh dự phòng khi NEO mất kết nối
-  hoặc dừng giữa phiên; ghi vào bảng `ssi_quotes`, không đụng bảng của NEO. `run_live.py` không có cờ `--ssi` (quyết định 24/11).
+  hoặc dừng giữa phiên; ghi vào `ssi_quotes`, và từ 28/11 thêm `ssi_live`, `ssi_index_ticks` (tạo khi ghi lần đầu), không đụng bảng của NEO.
+  `run_live.py` không có cờ `--ssi` (quyết định 24/11).
 - **Ghi ở thư mục riêng, gộp cuối ngày (26/11):** `scripts/ghi_hang_ngay.py` chạy từ một bản clone đóng băng (không phải thư mục đang sửa web), mở hai bộ ghi;
   `scripts/gop_va_day.py` sao lưu `market.db` chính, gộp **chỉ thêm** trong một giao dịch (`data/merge.py`; riêng `board` giữ ảnh chụp mới nhất; tệp raw
   không bao giờ bị ghi đè), nạp số SSI cho ngày NEO không ghi được, xuất `data/web` và **hỏi rồi mới đẩy**. Commit dữ liệu chỉ chứa `data/web`
@@ -41,10 +42,10 @@ SSI FastConnect (lịch ngày, sổ lệnh dự phòng) ┴→ bộ ghi → SQLi
   `backfill_extra.py`, `fetch_day_index.py`, `fetch_ssi_history.py` (lịch sử theo ngày từ SSI; `--check` đối chiếu với NEO), `probe_ssi.py` (thử SSI: `rest`, `stream`),
   `probe_ssi_channels.py`, `probe_ws_schema.py`, `compare_ws_rest.py`, `inspect_ws_lunch.py`, `generate_sample_data.py`, `restore_session.py` (dựng lại MỘT phiên vào
   market.db từ `data/raw/<ngày>/`, không gọi mạng; `--only trades` lấy lại riêng các lần khớp WebSocket), `ghi_hang_ngay.py`, `gop_va_day.py`,
-  `fetch_ssi_overview.py` (số SSI một ngày cho Tổng quan; sao lưu trước khi ghi), `export_web_data.py`.
+  `fetch_ssi_overview.py` (số SSI một ngày cho Tổng quan; sao lưu trước khi ghi), `check_ssi_live.py` (kiểm số trực tiếp SSI, chỉ đọc), `export_web_data.py`.
 - **Cùng một con số trên mọi trang:** tải và phân tích đi qua `shared.py`. Trang không tự tính lại số tài chính; logic tài chính ở `finance/` và `analytics/`.
 - Bảng SQLite: `quotes` (sổ lệnh VN30 mỗi phút), `market_index`, `board` (ảnh chụp mới nhất mỗi ngày), `depth_market`, `futures`, `ws_quotes`,
-  `ws_trades`, `ssi_daily`, `ssi_index_daily`, `ssi_quotes`.
+  `ws_trades`, `ssi_daily`, `ssi_index_daily`, `ssi_quotes`, `ssi_live`, `ssi_index_ticks`.
 
 ## 3. Quy tắc dữ liệu (không được phá)
 - **Không đoán, không điền, không nội suy.** Thiếu thì để trống hoặc hiện "–". Giá và số không có thì không thay bằng số gần đúng.
@@ -54,11 +55,16 @@ SSI FastConnect (lịch ngày, sổ lệnh dự phòng) ┴→ bộ ghi → SQLi
 - **Đơn vị:** giá lưu bằng đồng, hiển thị bằng nghìn đồng; khối lượng bằng cổ phiếu; số kiểu Việt (dấu chấm nghìn, dấu phẩy thập phân) qua `vn()` trong `theme.py`.
 - **Nguồn:** NEO là nguồn chính; SSI là phụ. Ngày NEO không có lần chụp nào trong phiên liên tục mà SSI có sổ lệnh thì dùng SSI (lấy mẫu mỗi phút,
   cùng các phút với NEO) và **dán nhãn "SSI"**. Ngày có NEO luôn dùng NEO. Không trộn hai nguồn thành một số mà không có nhãn.
-- **Tổng quan ở ngày SSI:** chỉ ngày NEO không có dữ liệu nào, có sổ lệnh SSI và đã nạp **đủ 4 chỉ số**. Hiện 4 thẻ chỉ số, đường 1 phút, bảng giá và độ sâu
+  Kho chưa từng ghi NEO (người chỉ có SSI) vẫn dùng được và giao diện ghi nguồn SSI.
+  Sổ lệnh SSI theo phút chỉ gồm phút đã trọn theo dữ liệu đã nhận (`ssi.ssi_cutoff`); chế độ Trực tiếp theo dõi phút SSI mới nhất ở ngày không có NEO.
+- **Số trực tiếp SSI (28/11, chưa đối chiếu với luồng thật):** `ssi_live` và `ssi_index_ticks` CHỈ để hiển thị trong phiên, không vào xếp hạng, cảnh báo,
+  Bộ lọc hay web. Có tổng kết ngày thì tổng kết thay thế. Giá dưới 1.000 (không phải đồng) bị bỏ; giá trị khớp từng mã và nước ngoài ròng để trống.
+- **Tổng quan ở ngày SSI:** chỉ ngày NEO không có dữ liệu nào, có sổ lệnh SSI và có **đủ 4 chỉ số** (tổng kết ngày, hoặc luồng trực tiếp khi chưa nạp tổng kết; số trực tiếp theo bullet trên, thêm trần, sàn,
+  tham chiếu, số mã tăng giảm nếu luồng gửi, đường chỉ số từ lúc bộ ghi chạy). Với tổng kết ngày: hiện 4 thẻ chỉ số, đường 1 phút, bảng giá và độ sâu
   VN30, độ rộng VN-Index (tăng gồm trần, giảm gồm sàn), tổng giá trị cuối ngày từng sàn (gồm thỏa thuận). Giá khớp, thay đổi, khối lượng, giá trị lấy từ tổng
   kết ngày của SSI; sổ lệnh là thanh SSI mới nhất và để trống nếu bộ ghi dừng trước 14:45. Giá trần/sàn, khối lượng khớp cuối, nước ngoài ròng, bảng sàn khác,
   phái sinh để trống (không tự tính). Trang ghi rõ nguồn, nhãn "SSI" ở danh sách ngày và chú thích độ lệch UPCoM-Index.
-- **Chi tiết mã ở ngày SSI:** khi ngày đó không có bảng giá NEO, ô giá, thay đổi, tham chiếu, tổng khối lượng, giá trị khớp và sổ lệnh 3 mức là đúng dòng của bảng giá VN30 ở Tổng quan (`shared.ssi_symbol_of`), cùng quy tắc để trống (sổ lệnh trống nếu bộ ghi dừng trước 14:45; chưa nạp tổng kết ngày thì giá và khối lượng trống). Trần, sàn, nước ngoài ròng để trống; dòng ghi chú nói rõ nguồn và ô nào trống. Chỉ cần tổng kết ngày của mã, không cần đủ 4 chỉ số.
+- **Chi tiết mã ở ngày SSI:** khi ngày đó không có bảng giá NEO, ô giá, thay đổi, tham chiếu, tổng khối lượng, giá trị khớp và sổ lệnh 3 mức là đúng dòng của bảng giá VN30 ở Tổng quan (`shared.ssi_symbol_of`), cùng quy tắc để trống (có tổng kết ngày mà bộ ghi dừng trước 14:45 thì sổ lệnh trống). Chưa nạp tổng kết ngày (đang trong phiên): hiện sổ lệnh mới nhất và số trực tiếp nếu có, không thì giá và khối lượng trống. Trần, sàn chỉ có ở số trực tiếp; nước ngoài ròng để trống; dòng ghi chú nói rõ nguồn và ô nào trống. Chỉ cần tổng kết ngày của mã, không cần đủ 4 chỉ số.
 - **Mốc nền cần đủ phiên:** cảnh báo, LRS và tỷ lệ hấp thụ chỉ có khi mã có ít nhất `min_baseline_sessions` (hiện 5, config.toml) phiên trước cùng khung giờ; chưa đủ thì ghi
   "Chưa đủ dữ liệu" kèm lý do (không để trống, không coi là bình thường). Ở cổng của Bộ lọc, mã chưa có mốc nền là "Chưa đánh giá" (sau Đạt/Chú ý, trước Loại, không có điểm),
   không bao giờ mặc định "Đạt". Khung đầu 9:15-9:30 tách riêng. "Hai lần chụp liên tiếp" của đợt cảnh báo là hai lần chụp hợp lệ kề nhau cách không quá 90 giây.
@@ -66,6 +72,7 @@ SSI FastConnect (lịch ngày, sổ lệnh dự phòng) ┴→ bộ ghi → SQLi
   dữ liệu cũ chỉ bị đánh cờ. Việc này làm ở lớp phân tích (`shared.load_source`), KHÔNG đổi `normalize_quotes` vì bộ ghi dùng hàm đó để quyết định lưu gì.
 - **Ngày đặc biệt** (`data/special_days.csv`) vẫn được tính nhưng gắn cờ và không làm mốc nền (và nền ngưỡng LRS) cho ngày khác (`special_days.exclude_from_baseline`).
 - **Phiên SSI không làm mốc cho phiên NEO** và không vào nền tính ngưỡng LRS, nên số của các phiên NEO không đổi khi thêm phiên SSI (đã so từng số).
+  Ngoại lệ (28/11): khi không có phiên NEO nào thì chính các phiên SSI làm mốc và làm nền ngưỡng.
   Sổ lệnh SSI không có giá khớp và tổng khối lượng nên trong khung phân tích các cột đó để trống, không tính tỷ lệ hấp thụ; trang Bộ lọc không dùng ngày SSI.
 - **Giá đóng cửa SSI có dấu hiệu là giá điều chỉnh cổ tức:** không dùng giá SSI để tính lợi suất hay động lượng khi chưa xử lý.
 - **Không nhìn trước:** cảnh báo và ngưỡng LRS tại một thời điểm chỉ dùng dữ liệu trước thời điểm đó. Cảnh báo so mỗi mã với chính nó, cùng khung 30 phút,

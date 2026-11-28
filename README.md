@@ -4,17 +4,18 @@
 Bộ lọc cổ phiếu toàn HOSE cho nhà đầu tư cá nhân (gợi ý 2 của đề): cổng thanh khoản theo trung vị giá trị khớp mỗi ngày, rồi xếp hạng động lượng 6-1.
 Radar thanh khoản (gợi ý 3 và 6) vẫn chỉ cho VN30: cho biết mã nào đang khó mua bán và khi nào spread hoặc độ dày sổ lệnh lệch khỏi mức thường lệ của chính mã đó.
 Nguồn dữ liệu chính: NEO API của VPBankS (REST, WebSocket để đối chiếu). Nguồn phụ: SSI FastConnect API (nến ngày cho động lượng,
-số liệu cuối ngày để đối chiếu, và bù những ngày bộ ghi NEO không ghi được); mọi chỗ dùng SSI đều ghi rõ nguồn trên giao diện.
+số liệu cuối ngày để đối chiếu, và bù những ngày bộ ghi NEO không ghi được, kể cả trực tiếp trong phiên); người không có NEO vẫn dùng
+được Radar, Chi tiết mã và Tổng quan (VN30) bằng SSI. Mọi chỗ dùng SSI đều ghi rõ nguồn trên giao diện.
 
 Bản web để xem (không có bộ ghi): https://vn30-radar-thanh-khoan.streamlit.app
 
 ## Bốn trang, nối với nhau qua "một mã"
 | Trang | Nội dung |
 | --- | --- |
-| Tổng quan thị trường (`overview.py`) | 4 chỉ số, bảng giá nhiều sàn, độ sâu, độ rộng, giá trị giao dịch. Bấm mã trong bảng giá (mọi nhóm) để mở hộp thoại chi tiết có biểu đồ nến OHLC (nguồn SSI); mã VN30 có liên kết sang hồ sơ thanh khoản. Ngày NEO không ghi được thì hiện 4 chỉ số và VN30 từ SSI, có nhãn "SSI" |
+| Tổng quan thị trường (`overview.py`) | 4 chỉ số, bảng giá nhiều sàn, độ sâu, độ rộng, giá trị giao dịch. Bấm mã trong bảng giá (mọi nhóm) để mở hộp thoại chi tiết có biểu đồ nến OHLC (nguồn SSI); mã VN30 có liên kết sang hồ sơ thanh khoản. Ngày NEO không ghi được thì hiện 4 chỉ số và VN30 từ SSI, có nhãn "SSI"; đang trong phiên thì nhảy theo số trực tiếp do bộ ghi SSI ghi |
 | Radar thanh khoản (`radar.py`) | Xếp hạng thanh khoản, đợt cảnh báo, chi phí theo giờ, diễn biến một mã, phát lại phiên với bản đồ nhiệt thẻ lật; điều khiển ở bảng bên trái |
 | Bộ lọc cổ phiếu HOSE (`screen_page.py`) | Cổng thanh khoản (Đạt / Không đạt / Ít giao dịch / Thiếu dữ liệu); xếp hạng động lượng 6-1 (nến SSI); cờ Sát ngưỡng, Bước nhảy, NN vượt GT; cột Radar cho mã VN30; bảng tiêu chí bên trái để tự chọn điều kiện lọc (giá trị khớp, lợi suất, nước ngoài, giá, cờ...); chọn dòng để mở biểu đồ nến |
-| Chi tiết mã (`stock.py`, địa chỉ `?ma=FPT`) | Giá, sổ lệnh 3 mức, thanh khoản, vị trí trong bộ lọc, dòng tiền nước ngoài theo ngày, nút theo dõi. Ngày NEO không ghi được thì giá, khối lượng và sổ lệnh cuối ngày lấy từ SSI, có ghi nguồn |
+| Chi tiết mã (`stock.py`, địa chỉ `?ma=FPT`) | Giá, sổ lệnh 3 mức, thanh khoản, vị trí trong bộ lọc, dòng tiền nước ngoài theo ngày, nút theo dõi. Ngày NEO không ghi được thì giá, khối lượng và sổ lệnh lấy từ SSI (trong phiên: số trực tiếp; sau phiên: tổng kết ngày), có ghi nguồn |
 
 Danh sách theo dõi ở thanh bên (mọi trang) lưu trong `data/watchlist.json` (không commit); mã bị Loại hoặc có đợt cảnh báo
 được đánh dấu. Số liệu dùng chung ở `src/app/shared.py`, nên cùng một mã luôn ra cùng một con số trên mọi trang.
@@ -29,6 +30,8 @@ Danh sách theo dõi ở thanh bên (mọi trang) lưu trong `data/watchlist.jso
   Giao diện chỉ dùng dữ liệu thật: NEO là nguồn chính, SSI bù các ngày NEO không ghi được (có nhãn "SSI"). Dữ liệu mô phỏng (`data_sample/`) KHÔNG còn là lựa chọn trên
   giao diện (25/11/2026), chỉ còn trong mã để kiểm thử; máy chưa có dữ liệu thật thì các trang báo rõ "Chưa có dữ liệu".
 - REST đã xác nhận bằng dữ liệu thật: 4.3, 4.4, 4.5, 4.6, 4.7 (30 mã VN30 một lần gọi), 4.9. REST là nguồn chính thức.
+- **Số trực tiếp từ SSI (28/11/2026): CHƯA chạy với luồng SSI thật.** Mới thử bằng tin dựng theo tài liệu và phát lại trên bản sao kho dữ liệu
+  (sổ lệnh là tin thật ngày 27/11, giá khớp, trần sàn và chỉ số là tin giả). Xem mục "Realtime bằng SSI".
 - WebSocket đã kết nối thật qua `wss://`, nhận schema Avro bằng bước "sync" và giải mã được mọi kênh (2/11/2026).
   Bộ ghi WebSocket chạy song song để đối chiếu với REST (xem mục cuối).
 - Ứng dụng chỉ đọc dữ liệu thị trường. Token của tài khoản chứng khoán có thể đặt lệnh thật, nên đừng bao giờ chia sẻ token hay mật khẩu.
@@ -49,10 +52,11 @@ chưa có chữ ký của pandas (xem nhật ký Code Integrity). Cách an toàn
 ## Chạy
 ```
 streamlit run src/app/app.py     # mở bảng điều khiển tại http://localhost:8501
-python -m pytest                 # chạy kiểm thử (441 bài, khoảng 2 phút)
+python -m pytest                 # chạy kiểm thử (465 bài, khoảng 2 phút)
 python scripts/run_live.py       # ngày giao dịch: ghi dữ liệu NEO (hỏi mật khẩu) và mở bảng điều khiển
 python scripts/validate_alerts.py   # kiểm chứng cảnh báo (chữ U, event study, độ nhạy ngưỡng), ghi vào report/kiem-chung/ (chỉ đọc market.db)
-python scripts/record_ssi.py     # (tùy chọn) cửa sổ thứ hai: ghi sổ lệnh SSI song song, dự phòng khi NEO mất kết nối
+python scripts/record_ssi.py     # cửa sổ riêng: ghi SSI (sổ lệnh, giá khớp, trần sàn, nước ngoài, chỉ số); dự phòng hoặc thay NEO
+python scripts/check_ssi_live.py # xem kênh SSI nào có dữ liệu; sau phiên so số trực tiếp với số cuối ngày (chỉ đọc)
 python scripts/fetch_ssi_history.py --check   # đối chiếu số cuối ngày của SSI với NEO (không gọi mạng)
 python scripts/fetch_ssi_candles.py           # nạp nến OHLC từ SSI vào data/candles.db (tệp riêng) cho biểu đồ nến ở trang Tổng quan; chạy lại sau 15:00 để thêm nến mới
 python scripts/generate_sample_data.py   # tạo lại dữ liệu mô phỏng (chỉ để kiểm thử, giao diện không dùng)
@@ -142,16 +146,35 @@ Repo công khai nên **không bao giờ commit `.env`** hay `data/market.db`.
   (`wss://stream.ssi.com.vn/ws/v3`, chủ đề `quote.<mã>`; dùng `scripts/probe_ssi.py` để thử luồng). Giá mức 1 khớp NEO REST khoảng 99,8%.
   Bộ ghi là `scripts/record_ssi.py` (mã ở `src/data/ssi_recorder.py`), chạy ở cửa sổ riêng song song với `run_live.py`; `run_live.py` không tự gọi nó
   (xem mục Bộ ghi SSI bên dưới).
-- **Tổng quan ở ngày NEO không ghi được:** `python scripts/fetch_ssi_overview.py --day 2026-11-26` (sau 15:05; sao lưu rồi mới ghi) nạp tổng kết 4 chỉ số,
-  30 mã VN30 và nến 1 phút của chỉ số. Trang hiện ngày đó khi đủ cả 4 chỉ số; chỉ có VN30, không có giá trần/sàn, bảng giá các sàn khác, phái sinh,
+- **Tổng quan ở ngày NEO không ghi được (sau phiên):** `python scripts/fetch_ssi_overview.py --day 2026-11-26` (sau 15:05; sao lưu rồi mới ghi) nạp tổng kết 4 chỉ số,
+  30 mã VN30 và nến 1 phút của chỉ số. Trang hiện ngày đó khi đủ cả 4 chỉ số; chỉ có VN30, tổng kết ngày không có giá trần/sàn, bảng giá các sàn khác, phái sinh,
   số mã tăng giảm ngoài VN-Index. Đối chiếu với NEO (19 và 20/11): giá, tham chiếu, khối lượng, giá trị khớp VN30 khớp 60/60; điểm VN-Index, VN30, HNX trùng;
   **UPCoM-Index lệch số chốt NEO 0,01 đến 0,72 điểm** (8 phiên); khối lượng và giá trị chỉ số gồm cả thỏa thuận nên khác NEO; giá trị nước ngoài không khớp nên để trống.
 - **Bù ngày NEO thiếu:** ngày NEO không có lần chụp nào trong phiên liên tục mà `ssi_quotes` có (hiện là 12/11, 26/11 và 27/11) thì `shared.load_source` lấy sổ lệnh SSI,
   lấy mẫu mỗi phút (`ssi.load_ssi_minute_quotes`, cùng các phút với NEO; thanh cũ quá 60 giây thì bỏ, không điền). Ngày có NEO luôn dùng NEO. Quy tắc để số không đổi và không lẫn nguồn:
-  - Sổ lệnh SSI không có giá khớp và tổng khối lượng khớp nên trong phần phân tích các cột đó để trống, không tính tỷ lệ hấp thụ và cờ "không khớp". Giá và khối lượng hiện ở Tổng quan và Chi tiết mã lấy từ tổng kết ngày của SSI (chỉ để hiển thị); trần, sàn và nước ngoài ròng để trống.
+  - Sổ lệnh SSI không có giá khớp và tổng khối lượng khớp nên trong phần phân tích các cột đó để trống, không tính tỷ lệ hấp thụ và cờ "không khớp". Giá và khối lượng hiện ở Tổng quan và Chi tiết mã lấy từ tổng kết ngày của SSI, hoặc từ luồng trực tiếp khi chưa có tổng kết (chỉ để hiển thị); nước ngoài ròng để trống, trần và sàn chỉ có ở số trực tiếp.
   - **Ngày SSI không làm mốc so sánh cho ngày NEO** và không vào nền tính ngưỡng LRS; nên số của các phiên NEO giữ nguyên (đã so 64.473 dòng x 64 cột giống hệt
     khi bật và tắt phần bù). Bản thân ngày SSI được so với mốc là các phiên NEO trước đó, tức là một phép so chéo nguồn.
+  - **Khi chưa có phiên NEO nào** (người chỉ có SSI) thì chính các phiên SSI làm mốc và nền ngưỡng LRS (cần 5 phiên trước mới có cảnh báo),
+    giao diện ghi nguồn là SSI.
+  - Chỉ lấy những phút đã trọn theo dữ liệu đã nhận (đang ghi thì không hiện sớm phút dang dở; phút 11:30 theo thanh cuối buổi sáng).
   - Nhãn "· SSI" ở danh sách phiên (Tổng quan, Radar, Chi tiết mã) và ghi chú nguồn trên các trang đó. Trang Bộ lọc không dùng ngày SSI (cần giá khớp và nước ngoài của NEO).
+
+## Realtime bằng SSI (28/11/2026, chưa chạy với luồng thật)
+Dùng khi không ghi được NEO. Chạy trên máy ghi (bản web không chạy bộ ghi nên không tự nhảy).
+```
+python scripts/record_ssi.py                  # cửa sổ 1, trước 9:15
+streamlit run src/app/app.py                  # cửa sổ 2, bật công tắc Trực tiếp
+python scripts/check_ssi_live.py              # sau vài phút: kênh nào có tin, giá có nằm trong sàn-trần không
+```
+- **Nhảy trong phiên:** Tổng quan (4 chỉ số, đường chỉ số, số mã tăng giảm, bảng VN30 và độ sâu), Chi tiết mã (giá, trần, sàn, khối lượng, sổ lệnh);
+  thẻ chỉ số và bảng giá ở Tổng quan đọc lại mỗi 5 giây. Chi tiết mã, Radar và phần thanh khoản cập nhật mỗi phút.
+- **Để trống:** giá trị khớp từng mã, nước ngoài ròng (đã ghi nhưng chưa đối chiếu), bảng HOSE/HNX/UPCoM, ETF, chứng quyền, phái sinh.
+  Ô nào chưa nhận được tin cũng để trống. Giá nhận được dưới 1.000 (không phải đơn vị đồng) bị bỏ, không tự đổi.
+- Đường chỉ số và Thấp–Cao tính từ lúc bộ ghi bắt đầu chạy. Ngày có sổ lệnh NEO vẫn dùng NEO.
+- Sau 15:05 nạp tổng kết ngày (`fetch_ssi_overview.py`, hoặc `gop_va_day.py` tự gọi): tổng kết thay cho số trực tiếp; chạy lại `check_ssi_live.py`
+  để so giá đóng cửa, khối lượng và chỉ số.
+- Đừng chạy hai bộ ghi SSI cùng lúc (ví dụ thêm `ghi_hang_ngay.py`): chưa rõ SSI có cho hai kết nối dùng chung khóa hay không.
 
 ## Bộ lọc cổ phiếu HOSE (gợi ý 2 của đề), logic ở `src/analytics/universe.py`, tham số ở `config.toml` mục `[universe]`
 1. **Cổng thanh khoản**: trung vị giá trị khớp mỗi ngày (ngày không giao dịch tính 0) trên các ngày đủ (bảng giá NEO chụp sau ATC) phải từ ngưỡng T
@@ -173,8 +196,8 @@ src/finance/    chỉ số thanh khoản (spread, độ sâu, mất cân bằng,
 src/analytics/  cảnh báo bất thường theo khung giờ (baseline.py), điểm rủi ro LRS, bộ lọc cổ phiếu toàn HOSE (universe.py)
 config.toml     MỌI hằng số và ngưỡng của phần phân tích (đọc bằng src/model_config.py; cần Python từ 3.11); ngày đặc biệt ở data/special_days.csv
 src/app/        bảng điều khiển Streamlit: app.py (cổng vào), 4 trang, shared.py (số liệu dùng chung), flipgrid*.py (bản đồ nhiệt thẻ lật)
-tests/          441 bài kiểm thử: hàm tính toán, làm sạch dữ liệu, lưu trữ, bộ ghi, SSI, gộp dữ liệu, bản đồ nhiệt
-scripts/        ghi dữ liệu (ghi_hang_ngay, gop_va_day, run_live, record_rest, record_ws, record_ssi, fetch_ssi_candles, fetch_ssi_overview),
+tests/          465 bài kiểm thử: hàm tính toán, làm sạch dữ liệu, lưu trữ, bộ ghi, SSI, gộp dữ liệu, bản đồ nhiệt
+scripts/        ghi dữ liệu (ghi_hang_ngay, gop_va_day, run_live, record_rest, record_ws, record_ssi, fetch_ssi_candles, fetch_ssi_overview, check_ssi_live),
                 kiểm tra và đối chiếu (check_*, compare_ws_rest, fetch_ssi_history --check), dựng lại phiên từ dữ liệu gốc (restore_session),
                 xuất dữ liệu (export_web_data, export_data), tạo dữ liệu mô phỏng
 data_sample/    dữ liệu mô phỏng (KHÔNG phải giá thị trường) và danh sách sự kiện bất thường cài sẵn
@@ -195,7 +218,7 @@ NEO API (và SSI làm nguồn phụ) → thu thập (bộ ghi: `rest_recorder.py
   Các mốc của thang màu lấy từ phân phối LRS trên toàn bộ dữ liệu đã ghi (phân vị 5%, 50%, 95%, 99%), chỉ để tô màu, không quyết định mức cảnh báo. Bấm vào ô để mở hồ sơ mã.
   Dashboard đọc từ tệp mẫu hoặc SQLite nên không giữ WebSocket bên trong Streamlit; script ghi dữ liệu chạy riêng.
 - **Trực tiếp:** bật công tắc "Trực tiếp: tự cập nhật" (hoặc chạy `python scripts/run_live.py`) để dashboard tự đọc lại khi
-  bộ ghi ghi thêm dữ liệu; nút "Tải lại" đọc lại ngay.
+  bộ ghi ghi thêm dữ liệu (NEO, hoặc mỗi phút SSI ở ngày không có NEO); nút "Tải lại" đọc lại ngay.
 
 ## Phương pháp tóm tắt
 - Chỉ dùng các lần chụp trong phiên khớp lệnh liên tục (09:15-11:30, 13:00-14:30); loại ATO, ATC, nghỉ trưa.
@@ -228,9 +251,11 @@ NEO API (và SSI làm nguồn phụ) → thu thập (bộ ghi: `rest_recorder.py
 - NEO chưa công bố giới hạn tần suất, số mã tối đa hay số kết nối tối đa của WebSocket; chưa biết theo dõi 30 mã có ổn không.
 - NEO không có giá nhiều phiên: động lượng 5/10/20 phiên phải tự lưu giá đóng cửa mỗi ngày (`finance/factors.py: daily_closes`).
 - Phát lại theo phút (từ lần chụp REST), chưa phát theo từng thanh 5 giây của WebSocket dù đã ghi.
-- Phiên SSI (12/11, 26/11, 27/11): Chi tiết mã hiện giá và khối lượng từ tổng kết ngày của SSI nhưng trần, sàn và nước ngoài để trống; Bộ lọc không có các ngày này và không tính tỷ lệ hấp thụ; đây là phép so chéo nguồn, không tính vào các phiên đủ để kiểm chứng bằng NEO.
+- Phiên SSI (12/11, 26/11, 27/11): Chi tiết mã hiện giá và khối lượng từ tổng kết ngày của SSI nhưng trần, sàn và nước ngoài để trống (các phiên này không ghi số trực tiếp); Bộ lọc không có các ngày này và không tính tỷ lệ hấp thụ; đây là phép so chéo nguồn, không tính vào các phiên đủ để kiểm chứng bằng NEO.
 - Giá đóng cửa SSI có dấu hiệu là giá điều chỉnh cổ tức ở một số ngày (xem mục Nguồn phụ SSI); giá SSI chỉ để hiển thị (Tổng quan và Chi tiết mã ở ngày NEO không ghi được), không dùng để tính điểm.
-- Sổ lệnh SSI thời gian thực chỉ là nguồn dự phòng: bộ ghi `record_ssi.py` chạy ở cửa sổ riêng (không nằm trong `run_live.py`; `ghi_hang_ngay.py` mở sẵn), và ngày nào NEO đã có đủ lần chụp thì app luôn dùng NEO.
+- Dữ liệu SSI thời gian thực dùng khi ngày đó không có sổ lệnh NEO: bộ ghi `record_ssi.py` chạy ở cửa sổ riêng (không nằm trong `run_live.py`; `ghi_hang_ngay.py` mở sẵn).
+- Các kênh giá khớp, chỉ số, trần sàn, nước ngoài của SSI mới viết theo tài liệu, **chưa chạy với luồng thật**; chỉ kênh sổ lệnh đã chạy thật nhiều phiên.
+  Bảng `ssi_live`, `ssi_index_ticks` không đưa lên web và `gop_va_day.py` không gộp từ thư mục ghi riêng.
 - Quy trình ghi hằng ngày chưa được chạy trọn một ngày với bước nạp số SSI; chưa biết lúc 15:05 SSI đã chốt đủ số hay chưa (có cảnh báo nếu thiếu).
 
 ## Bộ ghi WebSocket thử nghiệm (chạy song song với REST)
@@ -241,11 +266,13 @@ NEO API (và SSI làm nguồn phụ) → thu thập (bộ ghi: `rest_recorder.py
 - Sau phiên: `python scripts/compare_ws_rest.py` để xem WebSocket khớp REST bao nhiêu phần trăm, và tổng khối lượng các lần khớp WebSocket có bằng phần tăng khối lượng của REST không (kiểm tra mất tin). Phiên 30/10 (cách giải mã cũ): giá mức 1 khớp 98,8%, khối lượng mức 1 khớp 88-92%.
 - REST vẫn là nguồn chính thức; WebSocket chỉ để đối chiếu (ghi vào bảng riêng `ws_quotes`, `ws_trades`).
 
-## Bộ ghi SSI (dự phòng, chạy song song)
-- Mục đích: nếu bộ ghi NEO mất kết nối hoặc dừng giữa phiên (như 12/11), vẫn còn sổ lệnh của ngày đó để app bù (ghi rõ nhãn "SSI"). Không thay thế NEO.
+## Bộ ghi SSI (dự phòng hoặc thay NEO)
+- Mục đích: nếu bộ ghi NEO mất kết nối hoặc dừng giữa phiên (như 12/11), vẫn còn sổ lệnh của ngày đó để app bù (ghi rõ nhãn "SSI"). Không có NEO thì dùng một mình bộ ghi này.
 - Cách chạy: mở THÊM một cửa sổ terminal (trước 9:15 là tốt nhất) trong thư mục dự án, song song với `python scripts/run_live.py --ws`, không cần tắt hay chạy lại bộ ghi NEO:
   `python scripts/record_ssi.py`. Cần `SSI_API_KEY` và `SSI_API_SECRET` trong `.env`. Tự dừng lúc 15:02; Ctrl+C để dừng sớm.
-- Dữ liệu vào bảng `ssi_quotes` (thanh 5 giây, 3 mức giá, kèm `n_msgs`, `age_ms`, `src_ts`), tin thô ở `data/raw/<ngày>/ssi.jsonl.gz`, thống kê ở `ssi_stats.json`.
+- Dữ liệu vào bảng `ssi_quotes` (thanh 5 giây, 3 mức giá, kèm `n_msgs`, `age_ms`, `src_ts`), tin thô ở `data/raw/<ngày>/ssi.jsonl.gz`, thống kê ở `ssi_stats.json` (có số tin theo từng kênh).
+- Từ 28/11 đăng ký thêm `trade`, `room`, `market`, `indexsummary`, `trade.index` (mỗi nhóm một lệnh riêng), ghi vào `ssi_live` (bản mới nhất mỗi mã
+  trong ngày) và `ssi_index_ticks` (chỉ số trong ngày); hai bảng chỉ được tạo khi bộ ghi ghi lần đầu. `--chi-so-lenh` để chỉ ghi sổ lệnh như trước.
 - Chỉ ĐỌC dữ liệu, không dùng Private Key, không cài `ssi-sdk`. Hai bộ ghi dùng chung `market.db` nhưng ghi vào bảng khác nhau nên không đụng dữ liệu của nhau.
 
 ## Xuất sổ lệnh WebSocket ra Excel
