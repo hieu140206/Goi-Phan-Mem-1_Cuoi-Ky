@@ -48,7 +48,7 @@ import streamlit as st  # noqa: E402
 from data.storage import live_stamp  # noqa: E402
 from data.web_data import ensure_web_data  # noqa: E402
 from neo_api.config import get_settings  # noqa: E402
-from shared import WATCHLIST_PATH, analyzed_data, current_source, screen_for_day  # noqa: E402
+from shared import WATCHLIST_PATH, analyzed_data, current_source, screen_for_day, ssi_only  # noqa: E402
 from theme import BRAND_MARK, group, inject_css, is_dark  # noqa: E402
 from watchlist import load_watchlist  # noqa: E402
 
@@ -147,7 +147,7 @@ st.session_state.setdefault("live", os.environ.get("NEO_LIVE") == "1")      # c�
 pages = st.navigation([PAGE_OVERVIEW, PAGE_RADAR, PAGE_SCREEN, PAGE_STOCK], position="top")
 with st.sidebar:
     st.html(f'<div class="brand">{BRAND_MARK}<div><b>Thị trường VN</b>'
-            '<span>Dữ liệu NEO API · VPBankS</span></div></div>')
+            f'<span>{"Dữ liệu SSI FastConnect" if ssi_only() else "Dữ liệu NEO API · VPBankS"}</span></div></div>')
     if pages.title not in (PAGE_OVERVIEW.title, PAGE_RADAR.title):   # Tổng quan đặt công tắc này ở thanh đầu trang, Radar ở bảng bên trái
         group("Cập nhật")
         st.toggle("Trực tiếp: tự cập nhật", key="live", help=LIVE_HELP)

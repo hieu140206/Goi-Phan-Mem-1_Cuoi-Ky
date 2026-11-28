@@ -5,12 +5,13 @@ Thuần Python (không import streamlit) để kiểm thử được. Giọng th
 from __future__ import annotations
 
 
-def limits_markdown(n_neo_sessions: int, min_baseline: int, max_baseline: int, n_early_unrated: int = 0) -> str:
-    """Danh sách giới hạn dạng Markdown. n_neo_sessions: số phiên NEO hiện có (đếm động); n_early_unrated: số phiên chưa đủ mốc nền."""
-    early = (f" Hiện có {n_early_unrated} trong {n_neo_sessions} phiên ở trạng thái Chưa đủ dữ liệu." if n_early_unrated else "")
-    few = (" Với số phiên này, bằng chứng về độ tin cậy của cảnh báo còn mỏng." if n_neo_sessions < 20 else "")
+def limits_markdown(n_sessions: int, min_baseline: int, max_baseline: int, n_early_unrated: int = 0, source: str = "NEO") -> str:
+    """Danh sách giới hạn dạng Markdown. n_sessions: số phiên làm nền hiện có (đếm động) của nguồn `source` (NEO, hoặc SSI khi chưa
+    có phiên NEO nào); n_early_unrated: số phiên chưa đủ mốc nền."""
+    early = (f" Hiện có {n_early_unrated} trong {n_sessions} phiên ở trạng thái Chưa đủ dữ liệu." if n_early_unrated else "")
+    few = (" Với số phiên này, bằng chứng về độ tin cậy của cảnh báo còn mỏng." if n_sessions < 20 else "")
     return f"""
-- **Số phiên nền hiện có: {n_neo_sessions} phiên NEO.** Mốc nền cần ít nhất {min_baseline} phiên trước và dùng tối đa {max_baseline}; phiên nào chưa đủ thì
+- **Số phiên nền hiện có: {n_sessions} phiên {source}.** Mốc nền cần ít nhất {min_baseline} phiên trước và dùng tối đa {max_baseline}; phiên nào chưa đủ thì
   ghi "Chưa đủ dữ liệu", không có cảnh báo và LRS.{early} Hạ mức tối thiểu xuống thấp cho kết quả nhiễu hơn: MAD chủ yếu phản ánh dao động
   *trong* phiên, chưa phản ánh dao động *giữa các* phiên.{few}
 - **Trọng số 40/40/20 và mọi ngưỡng là giả định, chưa hiệu chỉnh trên dữ liệu thật** (ngưỡng z, 2 bước giá, 2 lần trung vị, đuôi 5%, 0,4 lần độ sâu,

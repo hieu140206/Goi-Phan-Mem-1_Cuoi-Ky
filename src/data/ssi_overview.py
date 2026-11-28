@@ -124,7 +124,7 @@ def ssi_last_book(db_path: Path, day: dt.date) -> pd.DataFrame:
     return df
 
 
-def ssi_board(book: pd.DataFrame, daily: pd.DataFrame, day: dt.date) -> pd.DataFrame:
+def ssi_board(book: pd.DataFrame, daily: pd.DataFrame, day: dt.date, blank_stale: bool = True) -> pd.DataFrame:
     """Bảng giá VN30 của ngày: cùng cột với board_view. Danh sách mã là các mã có trong sổ lệnh. Sổ lệnh chỉ hiện khi thanh mới nhất
     từ 14:45 (bộ ghi dừng sớm hơn thì để trống, không ghép sổ lệnh giữa phiên với giá đóng cửa). Trần, sàn, KL khớp lệnh cuối, NN ròng: để trống."""
     if book.empty:
@@ -133,7 +133,8 @@ def ssi_board(book: pd.DataFrame, daily: pd.DataFrame, day: dt.date) -> pd.DataF
     stale = book["ts"].dt.time < AFTER_CLOSE
     book_cols = [*BID_PX, *BID_QTY, *ASK_PX, *ASK_QTY]
     book[book_cols] = book[book_cols].apply(pd.to_numeric, errors="coerce").astype(float)
-    book.loc[stale, book_cols] = np.nan
+    if blank_stale:
+        book.loc[stale, book_cols] = np.nan
     # mức không có lệnh SSI có thể ghi giá 0: để trống thay vì hiện "0,00"
     for px, qty in zip([*BID_PX, *ASK_PX], [*BID_QTY, *ASK_QTY]):
         empty = ~(book[px] > 0)
@@ -152,14 +153,18 @@ def ssi_board(book: pd.DataFrame, daily: pd.DataFrame, day: dt.date) -> pd.DataF
 
 def ssi_symbol_day(book: pd.DataFrame, daily: pd.DataFrame, day: dt.date, symbol: str) -> dict | None:
     """Số SSI của MỘT mã trong một ngày, cho trang Chi tiết mã: đúng dòng của bảng giá Tổng quan (ssi_board).
-    Trả row, book_ts (giờ thanh sổ lệnh), book_stale (bộ ghi dừng trước 14:45 nên sổ lệnh để trống), has_summary (đã nạp
-    tổng kết ngày); None nếu mã không có sổ lệnh SSI ngày đó."""
+    Trả row, book_ts (giờ thanh sổ lệnh), book_stale (đã có tổng kết ngày mà bộ ghi dừng trước 14:45 nên sổ lệnh để trống),
+    has_summary (đã nạp tổng kết ngày); None nếu mã không có sổ lệnh SSI ngày đó.
+    Chưa có tổng kết ngày (đang trong phiên) thì hiện sổ lệnh mới nhất: không có giá đóng cửa nào để ghép nhầm."""
     one = book[book["symbol"] == symbol]
     if one.empty:
         return None
     row = ssi_board(one, daily, day).iloc[0]
+    summary = bool(pd.notna(row["last_px"]))
+    if not summary:
+        row = ssi_board(one, daily, day, blank_stale=False).iloc[0]
     ts = one["ts"].iloc[-1]
-    return {"row": row, "book_ts": ts, "book_stale": ts.time() < AFTER_CLOSE, "has_summary": bool(pd.notna(row["last_px"]))}
+    return {"row": row, "book_ts": ts, "book_stale": summary and ts.time() < AFTER_CLOSE, "has_summary": summary}
 
 
 def ssi_symbol_note(info: dict) -> str:
@@ -167,8 +172,7 @@ def ssi_symbol_note(info: dict) -> str:
     at = f"{info['book_ts']:%H:%M}"
     why = "(NEO không ghi được phiên này)"
     if not info["has_summary"]:
-        book = (f"bộ ghi SSI dừng lúc {at} nên sổ lệnh để trống" if info["book_stale"] else f"sổ lệnh SSI lúc {at}")
-        return f"{book} {why}; chưa nạp tổng kết ngày của SSI nên giá và khối lượng để trống"
+        return f"sổ lệnh SSI lúc {at} {why}; chưa nạp tổng kết ngày của SSI nên giá và khối lượng để trống"
     book = (f"sổ lệnh để trống vì bộ ghi SSI dừng lúc {at}" if info["book_stale"] else f"sổ lệnh SSI lúc {at}")
     return f"giá và khối lượng là tổng kết ngày của SSI, {book} {why}; giá trần, sàn và nước ngoài để trống"
 

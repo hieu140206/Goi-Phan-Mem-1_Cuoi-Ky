@@ -33,7 +33,7 @@ from limits import limits_markdown  # noqa: E402
 from data.special_days import describe, market_holiday_dates  # noqa: E402
 from model_config import section  # noqa: E402
 from neo_api.config import TZ, get_settings  # noqa: E402
-from shared import (analyzed_data, available_sources, liquidity_ranking, load_source,  # noqa: E402
+from shared import (analyzed_data, available_sources, liquidity_ranking, load_source, ssi_only,  # noqa: E402
                     params, source_version)
 
 SPEEDS = {"1x": 1, "2x": 2, "4x": 4}   # số lần chụp (phút) nhảy qua mỗi nhịp phát
@@ -100,7 +100,11 @@ with ctl:
     st.toggle("Trực tiếp: tự cập nhật", key="live", help=LIVE_HELP)
     group("Dữ liệu")
     source = sources[0] if sources else None
-    if source is not None:
+    only_ssi = source is not None and ssi_only()
+    if only_ssi:
+        st.markdown("Nguồn: **SSI**")
+        st.caption("Chưa có phiên NEO nào: dùng sổ lệnh 3 mức giá của SSI, lấy mẫu mỗi phút.")
+    elif source is not None:
         st.markdown("Nguồn: **NEO (chính) + SSI (bù ngày NEO thiếu)**")
         st.caption("SSI chỉ thay các ngày bộ ghi NEO không ghi được; phiên lấy từ SSI luôn có nhãn \"SSI\".")
     st.session_state["source"] = source  # các trang khác (Bộ lọc, Chi tiết mã) dùng cùng nguồn
@@ -108,7 +112,7 @@ with ctl:
 if source is None:
     main_col.title("Radar thanh khoản VN30", anchor=False)
     main_col.error(
-        "Chưa tìm thấy dữ liệu. Cần bật bộ ghi dữ liệu NEO trong giờ giao dịch. "
+        "Chưa tìm thấy dữ liệu. Cần bật bộ ghi dữ liệu NEO hoặc SSI trong giờ giao dịch. "
         "Đang bật chế độ Trực tiếp thì trang tự hiện dữ liệu khi bộ ghi ghi xong phút đầu tiên.",
         title="Chưa có dữ liệu",
     )
@@ -289,7 +293,13 @@ with main_col:
 
     # Phiên lấy từ SSI: nói rõ nguồn, vì khác NEO ở mấy điểm (xem shared.load_source).
     view_ssi = sorted(d for d in view["ts"].dt.date.unique() if d in ssi_days)
-    if view_ssi:
+    if view_ssi and only_ssi:
+        data_notes.append((
+            "dữ liệu lấy từ SSI",
+            '<div class="notice"><b>Nguồn SSI:</b> mọi phiên dùng sổ lệnh 3 mức giá của SSI, lấy mẫu mỗi phút. SSI không có giá khớp và '
+            "tổng khối lượng khớp nên không tính tỷ lệ hấp thụ và cờ không khớp. Chưa có phiên NEO nào nên chính các phiên SSI trước "
+            "đó là mốc so sánh.</div>"))
+    elif view_ssi:
         data_notes.append((
             "phiên " + ", ".join(f"{d:%d/%m}" for d in view_ssi) + " lấy từ SSI",
             '<div class="notice"><b>Nguồn SSI:</b> phiên ' + ", ".join(f"{d:%d/%m}" for d in view_ssi)
@@ -566,10 +576,11 @@ with main_col:
                 st.caption(f"Chưa đủ dữ liệu để tính ngưỡng LRS (cần ít nhất {MIN_OBS_PAST} điểm LRS trước thời điểm xét).")
 
     # ---------- phương pháp và giới hạn ----------
-    _neo = analyzed[analyzed["src"] == "NEO"]
-    _n_neo = int(_neo["ts"].dt.date.nunique())
-    _n_early = int(sum(1 for _, g in _neo.groupby(_neo["ts"].dt.date) if g["n_hist"].isna().all()))
-    LIMITS_MD = limits_markdown(_n_neo, MIN_BASELINE, int(_BASE["max_sessions"]), _n_early)
+    _base_src = "SSI" if only_ssi else "NEO"            # phiên nào làm mốc nền (xem shared.analyze)
+    _base = analyzed[analyzed["src"] == _base_src]
+    _n_base = int(_base["ts"].dt.date.nunique())
+    _n_early = int(sum(1 for _, g in _base.groupby(_base["ts"].dt.date) if g["n_hist"].isna().all()))
+    LIMITS_MD = limits_markdown(_n_base, MIN_BASELINE, int(_BASE["max_sessions"]), _n_early, _base_src)
     with st.expander("Phương pháp tính và giới hạn", icon=":material/menu_book:"):
         st.markdown(
             f"""

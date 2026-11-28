@@ -118,11 +118,18 @@ def test_symbol_day_flags_stale_book_missing_summary_and_unknown_symbol(tmp_path
     assert so.ssi_symbol_day(book, daily("FPT"), DAY, "HPG") is None
 
 
+def test_symbol_day_shows_the_live_book_while_there_is_no_summary_to_mix_with(tmp_path):
+    db = tmp_path / "m.db"
+    put_quote(db, f"{D}T10:15:00+07:00", "FPT")                            # đang trong phiên, chưa có tổng kết ngày
+    info = so.ssi_symbol_day(so.ssi_last_book(db, DAY), daily("VCB"), DAY, "FPT")
+    assert not info["has_summary"] and not info["book_stale"]
+    assert info["row"]["bid_px1"] == 45000.0 and pd.isna(info["row"]["last_px"])
+
+
 @pytest.mark.parametrize("stale,summary,says,never", [
     (False, True, ["tổng kết ngày của SSI", "sổ lệnh SSI lúc 14:59", "giá trần, sàn và nước ngoài để trống"], ["chưa nạp", "dừng"]),
     (True, True, ["tổng kết ngày của SSI", "sổ lệnh để trống vì bộ ghi SSI dừng lúc 14:59"], ["chưa nạp"]),
     (False, False, ["sổ lệnh SSI lúc 14:59", "chưa nạp tổng kết ngày của SSI"], ["dừng", "là tổng kết"]),
-    (True, False, ["bộ ghi SSI dừng lúc 14:59", "chưa nạp tổng kết ngày của SSI"], ["là tổng kết"]),
 ])
 def test_symbol_note_names_the_source_and_what_is_blank(stale, summary, says, never):
     note = so.ssi_symbol_note({"book_ts": pd.Timestamp(f"{D} 14:59:55"), "book_stale": stale, "has_summary": summary})

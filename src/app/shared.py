@@ -53,9 +53,17 @@ DEFAULT_PARAMS = {"threshold": _BASE["z_threshold"], "max_sessions": _BASE["max_
 
 
 def available_sources() -> list[str]:
-    """Nguồn dữ liệu dùng được trên giao diện: chỉ NEO đã ghi (SSI tự bù các ngày NEO thiếu, xem load_source). Tệp mô phỏng KHÔNG còn là
-    lựa chọn (quyết định 25/11/2026): mã SRC_SAMPLE vẫn giữ để kiểm thử, nhưng máy không có dữ liệu thật thì trả danh sách rỗng và trang báo rõ."""
-    return [SRC_DB] if count_rows(get_settings().db_path) > 0 else []
+    """Nguồn dữ liệu dùng được trên giao diện: kho đã ghi, có sổ lệnh NEO hoặc SSI (SSI tự bù các ngày NEO thiếu, xem load_source).
+    Tệp mô phỏng KHÔNG còn là lựa chọn (quyết định 25/11/2026): mã SRC_SAMPLE vẫn giữ để kiểm thử, nhưng máy không có dữ liệu thật thì trả
+    danh sách rỗng và trang báo rõ."""
+    db = get_settings().db_path
+    return [SRC_DB] if count_rows(db) > 0 or ssi_quote_days(db) else []
+
+
+def ssi_only() -> bool:
+    """Kho chỉ có sổ lệnh SSI, chưa từng ghi NEO: trang ghi nguồn là SSI."""
+    db = get_settings().db_path
+    return count_rows(db) == 0 and bool(ssi_quote_days(db))
 
 
 def current_source() -> str | None:
@@ -135,7 +143,8 @@ def analyze(source: str, db_path: str, version: float, max_sessions: int, thresh
     """Cảnh báo bất thường, tỷ lệ hấp thụ và điểm LRS. Tính trên toàn bộ lịch sử để đủ dữ liệu khởi động.
 
     Các ngày lấy từ SSI (cột `src` = "SSI") KHÔNG được dùng làm mốc hay làm nền tính ngưỡng cho ngày NEO, nên số của
-    các ngày NEO không đổi dù có thêm ngày SSI; bản thân ngày SSI được so với mốc là các phiên NEO trước đó."""
+    các ngày NEO không đổi dù có thêm ngày SSI; bản thân ngày SSI được so với mốc là các phiên NEO trước đó.
+    Khi không có phiên NEO nào (người chỉ có SSI) thì chính các phiên SSI làm mốc và làm nền tính ngưỡng."""
     df, report = load_source(source, db_path, version, ssi_fill)
     ssi_days = frozenset(report.get("ssi_days", []))
     # Ngày đặc biệt (data/special_days.csv): vẫn tính bình thường nhưng gắn cờ, và (config) không làm mốc nền cho ngày khác.
@@ -143,17 +152,18 @@ def analyze(source: str, db_path: str, version: float, max_sessions: int, thresh
     sp_map = special_day_map(load_special_days())
     data_days = set(df["ts"].dt.date.unique()) if not df.empty else set()
     sp_days = frozenset(d for d in sp_map if d in data_days)
-    no_base = ssi_days | sp_days if exclude_from_baseline() else ssi_days
+    ssi_excl = ssi_days if data_days - ssi_days else frozenset()        # phiên SSI không được làm mốc (chỉ khi có phiên NEO)
+    no_base = ssi_excl | sp_days if exclude_from_baseline() else ssi_excl
     # Cảnh báo so với cùng khung giờ ở các phiên trước (analytics/baseline.py), không dùng cửa sổ trượt.
     out = add_absorption(detect_anomalies_tod(df, threshold=threshold, max_sessions=max_sessions,
                                               no_baseline_days=no_base),
                          no_baseline_days=no_base)
     out["special_day"] = out["ts"].dt.date.map(sp_map).fillna("")
     out["src"] = np.where(out["ts"].dt.date.isin(ssi_days), "SSI", "NEO")
-    is_ssi = out["src"] == "SSI"
+    skip = out["ts"].dt.date.isin(ssi_excl)
     out["lrs"] = compute_lrs(out, {"spread": w_spread, "depth": w_depth, "imbalance": w_imb})
-    # Ngưỡng Chú ý/Cao tại mỗi thời điểm chỉ dùng điểm LRS có trước thời điểm đó (không nhìn trước), không gồm điểm SSI.
-    pool_excl = is_ssi | out["ts"].dt.date.isin(sp_days) if exclude_from_baseline() else is_ssi
+    # Ngưỡng Chú ý/Cao tại mỗi thời điểm chỉ dùng điểm LRS có trước thời điểm đó (không nhìn trước), không gồm điểm SSI khi có phiên NEO.
+    pool_excl = skip | out["ts"].dt.date.isin(sp_days) if exclude_from_baseline() else skip
     thr = lrs_thresholds_past(out["lrs"].where(~pool_excl), out["ts"])
     out["lrs_watch"], out["lrs_high"] = thr["watch"], thr["high"]
     out["lrs_tier"] = lrs_tier(out["lrs"], thr)

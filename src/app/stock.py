@@ -56,7 +56,7 @@ def signed(v, d: int = 2, suffix: str = "") -> str:
 source = current_source()
 if source is None:
     st.title("Chi tiết mã", anchor=False)
-    st.error("Chưa có dữ liệu. Cần bật bộ ghi dữ liệu NEO trong giờ giao dịch.",
+    st.error("Chưa có dữ liệu. Cần bật bộ ghi dữ liệu NEO hoặc SSI trong giờ giao dịch.",
              title="Chưa có dữ liệu")
     st.stop()
 
