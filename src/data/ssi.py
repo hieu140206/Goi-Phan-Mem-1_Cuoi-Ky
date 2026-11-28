@@ -17,7 +17,7 @@ import logging
 import math
 import os
 import time
-from datetime import datetime
+from datetime import datetime, time as day_time
 from pathlib import Path
 from typing import Callable
 
@@ -365,6 +365,16 @@ SSI_QUOTE_COLS = ["bid_px1", "bid_px2", "bid_px3", "bid_qty1", "bid_qty2", "bid_
 MINUTE_GRID = [f"{h:02d}:{m:02d}:00" for h in (9, 10, 11) for m in range(60) if "09:16" <= f"{h:02d}:{m:02d}" <= "11:30"] + \
               [f"{h:02d}:{m:02d}:00" for h in (13, 14) for m in range(60) if "13:01" <= f"{h:02d}:{m:02d}" <= "14:30"]
 MAX_STALE_SECONDS = 60
+# Bộ ghi không ghi thanh nào từ 11:30:00 tới 13:00, nên thanh cuối buổi sáng (từ 11:29:50) coi như đã trọn phút 11:30.
+LUNCH_LAST_BAR = day_time(11, 29, 50)
+
+
+def ssi_cutoff(latest: pd.Timestamp) -> pd.Timestamp:
+    """Với thanh mới nhất `latest` (giờ Việt Nam) của một ngày, mốc phút muộn nhất đã trọn: không mốc nào muộn hơn dữ liệu đã nhận,
+    nên khi đang ghi trực tiếp không hiện sớm một phút còn dang dở."""
+    if LUNCH_LAST_BAR <= latest.time() < day_time(11, 30):
+        return latest.normalize() + pd.Timedelta(hours=11, minutes=30)
+    return latest
 
 
 def ssi_quote_days(db_path: Path) -> list[str]:
@@ -383,7 +393,8 @@ def load_ssi_minute_quotes(db_path: Path, days: list[str]) -> pd.DataFrame:
     """Sổ lệnh SSI lấy mẫu MỖI PHÚT, cùng các phút với lần chụp NEO (09:16-11:30 và 13:01-14:30).
 
     Mỗi (mã, phút) lấy thanh 5 giây MỚI NHẤT có thời điểm không sau phút đó và không cũ quá 60 giây; không có thì
-    bỏ dòng (không điền, không nội suy). Chỉ giữ giá và khối lượng 3 mức mua bán (SSI không có giá khớp và tổng khối
+    bỏ dòng (không điền, không nội suy). Chỉ lấy các phút đã trọn theo dữ liệu đã nhận (ssi_cutoff).
+    Chỉ giữ giá và khối lượng 3 mức mua bán (SSI không có giá khớp và tổng khối
     lượng khớp, các cột đó để trống). Trả DataFrame cột ts (UTC+7), symbol và SSI_QUOTE_COLS."""
     import sqlite3
     empty = pd.DataFrame(columns=["ts", "symbol", *SSI_QUOTE_COLS])
@@ -402,6 +413,9 @@ def load_ssi_minute_quotes(db_path: Path, days: list[str]) -> pd.DataFrame:
         return empty
     raw["ts"] = pd.to_datetime(raw["ts"], utc=True)
     raw = raw.sort_values("ts")
+    local = raw["ts"].dt.tz_convert(TZ)
+    cut = {day: ssi_cutoff(latest) for day, latest in local.groupby(local.dt.date).max().items()}
+    marks_utc = marks_utc[marks_utc["ts"] <= pd.to_datetime(marks_utc["ts"].dt.date.map(cut), utc=True).dt.tz_convert(TZ)]
     parts = []
     for sym, g in raw.groupby("symbol"):
         m = pd.merge_asof(marks_utc[["ts", "_k"]].rename(columns={"ts": "mark"}), g.rename(columns={"ts": "bar_ts"}),

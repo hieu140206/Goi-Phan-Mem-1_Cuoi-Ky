@@ -12,7 +12,7 @@ from .market import INDEX_COLUMNS
 from .market_board import BOARD_COLUMNS, DEPTH_COLUMNS, FUTURES_COLUMNS
 from .schema import QUOTE_COLUMNS
 from .ssi import (
-    SSI_DAILY_COLUMNS, SSI_DAILY_TEXT, SSI_INDEX_COLUMNS, SSI_INDEX_TEXT, SSI_QUOTE_COLUMNS, SSI_QUOTE_TEXT,
+    SSI_DAILY_COLUMNS, SSI_DAILY_TEXT, SSI_INDEX_COLUMNS, SSI_INDEX_TEXT, SSI_QUOTE_COLUMNS, SSI_QUOTE_TEXT, ssi_cutoff,
 )
 
 WS_COLUMNS = [*QUOTE_COLUMNS, "n_msgs", "age_ms"]  # sổ lệnh từ WebSocket theo thanh 5 giây (thử nghiệm)
@@ -243,7 +243,8 @@ def data_days(db_path: Path) -> list[str]:
 
 
 def live_stamp(db_path: Path) -> tuple | None:
-    """Dấu hiệu "bộ ghi vừa ghi thêm sổ lệnh/bảng giá" cho chế độ Trực tiếp: (ts lớn nhất của quotes, board trừ nhóm VN30, futures; bảng giá VN30 tự làm mới 5 giây riêng).
+    """Dấu hiệu "bộ ghi vừa ghi thêm sổ lệnh/bảng giá" cho chế độ Trực tiếp: (ts lớn nhất của quotes, board trừ nhóm VN30, futures; bảng giá VN30 tự làm mới 5 giây riêng;
+    phút SSI mới nhất đã trọn khi ngày đó không có sổ lệnh NEO).
     Chỉ đọc, không tạo bảng. Bộ ghi nhanh ghi chỉ số mỗi 5 giây nên mtime của file đổi liên tục; stamp này chỉ đổi mỗi phút."""
     path = Path(db_path)
     if not path.exists():
@@ -259,9 +260,21 @@ def live_stamp(db_path: Path) -> tuple | None:
                 vals.append(conn.execute(f"SELECT MAX(ts) FROM {table}{where}").fetchone()[0])
             except sqlite3.Error:
                 vals.append(None)
+        vals.append(_ssi_minute(conn, vals[0]))
         return tuple(vals)
     finally:
         conn.close()
+
+
+def _ssi_minute(conn: sqlite3.Connection, neo_latest: str | None) -> str | None:
+    """Phút SSI mới nhất đã trọn, chỉ khi ngày của nó chưa có sổ lệnh NEO (ngày có NEO dùng NEO nên thanh SSI không đổi gì trên trang)."""
+    try:
+        latest = conn.execute("SELECT MAX(ts) FROM ssi_quotes").fetchone()[0]
+    except sqlite3.Error:
+        return None
+    if latest is None or (neo_latest and neo_latest[:10] >= latest[:10]):
+        return None
+    return ssi_cutoff(pd.Timestamp(latest)).strftime("%Y-%m-%dT%H:%M")
 
 
 def latest_ts(db_path: Path, day: str) -> pd.Timestamp | None:
