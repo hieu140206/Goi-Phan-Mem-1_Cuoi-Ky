@@ -54,6 +54,19 @@ SSI_QUOTE_COLUMNS = ["ts", "symbol", *BID_PX, *BID_QTY, *ASK_PX, *ASK_QTY, "n_ms
 SSI_QUOTE_TEXT = ("ts", "symbol", "src_ts")
 SSI_DAILY_TEXT = ("day", "symbol", "fetched_at")
 SSI_INDEX_TEXT = ("day", "index_code", "fetched_at")
+# Số TRỰC TIẾP từ luồng (bộ ghi: ssi_recorder.py), đơn vị đồng và cổ phiếu; chưa đối chiếu với số cuối ngày.
+# ssi_live: bản MỚI NHẤT của mỗi mã trong ngày. ssi_index_ticks: diễn biến chỉ số trong ngày (một dòng mỗi khi đổi).
+SSI_LIVE_COLUMNS = [
+    "day", "symbol", "ts", "trade_ts", "last_px", "last_vol", "total_vol", "avg_px", "open_px", "high_px", "low_px",
+    "ref_px", "ceil_px", "floor_px", "foreign_buy_vol", "foreign_buy_val", "foreign_sell_vol", "foreign_sell_val",
+    "room_total", "room_left",
+]
+SSI_LIVE_TEXT = ("day", "symbol", "ts", "trade_ts")
+SSI_TICK_COLUMNS = [
+    "ts", "index_code", "src_ts", "session", "index_value", "index_change", "index_pct", "advances", "declines", "no_change",
+    "ceilings", "floors", "total_match", "total_match_value", "total_deal", "total_deal_value",
+]
+SSI_TICK_TEXT = ("ts", "index_code", "src_ts", "session")
 
 _SUMMARY_FIELDS = {
     "open": "open", "high": "high", "low": "low", "close": "close", "average": "average",
@@ -357,6 +370,36 @@ def load_ssi_index(db_path: Path) -> pd.DataFrame:
 def stored_index_days(db_path: Path, index_code: str) -> set[str]:
     df = _read(db_path, "SELECT day FROM ssi_index_daily WHERE index_code = ?", (index_code.upper(),), ["day"])
     return set(df["day"])
+
+
+def _read_live(db_path: Path, table: str, columns: list[str], day: str, key: str) -> pd.DataFrame:
+    """Đọc bảng số trực tiếp của một ngày, CHỈ ĐỌC: bảng chỉ có khi bộ ghi đã ghi, chưa có thì trả bảng rỗng (không tạo bảng)."""
+    import sqlite3
+    empty = pd.DataFrame(columns=columns)
+    if not Path(db_path).exists():
+        return empty
+    try:
+        con = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True, timeout=5)
+        try:
+            return pd.read_sql_query(f"SELECT * FROM {table} WHERE {key} >= ? AND {key} < ? ORDER BY {key}", con,
+                                     params=(day, day + "~"))
+        finally:
+            con.close()
+    except (sqlite3.Error, pd.errors.DatabaseError):
+        return empty
+
+
+def load_ssi_live(db_path: Path, day: str) -> pd.DataFrame:
+    """Giá khớp, trần sàn, nước ngoài trực tiếp: mỗi mã một dòng."""
+    return _read_live(db_path, "ssi_live", SSI_LIVE_COLUMNS, day, "day")
+
+
+def load_ssi_ticks(db_path: Path, day: str) -> pd.DataFrame:
+    """Chỉ số trực tiếp trong ngày, ts là giờ Việt Nam."""
+    df = _read_live(db_path, "ssi_index_ticks", SSI_TICK_COLUMNS, day, "ts")
+    if not df.empty:
+        df["ts"] = pd.to_datetime(df["ts"], utc=True).dt.tz_convert(TZ)
+    return df
 
 
 # ---------- sổ lệnh SSI theo phút (dùng thay NEO cho ngày NEO không ghi được) ----------

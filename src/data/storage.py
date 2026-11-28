@@ -12,7 +12,8 @@ from .market import INDEX_COLUMNS
 from .market_board import BOARD_COLUMNS, DEPTH_COLUMNS, FUTURES_COLUMNS
 from .schema import QUOTE_COLUMNS
 from .ssi import (
-    SSI_DAILY_COLUMNS, SSI_DAILY_TEXT, SSI_INDEX_COLUMNS, SSI_INDEX_TEXT, SSI_QUOTE_COLUMNS, SSI_QUOTE_TEXT, ssi_cutoff,
+    SSI_DAILY_COLUMNS, SSI_DAILY_TEXT, SSI_INDEX_COLUMNS, SSI_INDEX_TEXT, SSI_LIVE_COLUMNS, SSI_LIVE_TEXT, SSI_QUOTE_COLUMNS,
+    SSI_QUOTE_TEXT, SSI_TICK_COLUMNS, SSI_TICK_TEXT, ssi_cutoff,
 )
 
 WS_COLUMNS = [*QUOTE_COLUMNS, "n_msgs", "age_ms"]  # sổ lệnh từ WebSocket theo thanh 5 giây (thử nghiệm)
@@ -112,6 +113,25 @@ def load_ws_quotes(db_path: Path) -> pd.DataFrame:
 def save_ssi_quotes(df: pd.DataFrame, db_path: Path) -> int:
     """Sổ lệnh SSI theo thanh 5 giây (nguồn phụ). Thanh trùng (ts, symbol) bị bỏ qua."""
     return _write(df, SSI_QUOTE_COLUMNS, "ssi_quotes", db_path, replace=False)
+
+
+def save_ssi_live(df: pd.DataFrame, db_path: Path) -> int:
+    """Số trực tiếp của mỗi mã: giữ bản mới nhất mỗi (ngày, mã). Bảng chỉ được tạo khi bộ ghi ghi lần đầu."""
+    return _write_new(df, SSI_LIVE_COLUMNS, SSI_LIVE_TEXT, "ssi_live", "day, symbol", db_path, replace=True)
+
+
+def save_ssi_ticks(df: pd.DataFrame, db_path: Path) -> int:
+    """Chỉ số trực tiếp trong ngày (nguồn phụ). Trùng (ts, index_code) bị bỏ qua."""
+    return _write_new(df, SSI_TICK_COLUMNS, SSI_TICK_TEXT, "ssi_index_ticks", "ts, index_code", db_path, replace=False)
+
+
+def _write_new(df: pd.DataFrame, columns: list[str], text_cols: tuple[str, ...], table: str, pk: str, db_path: Path,
+               replace: bool) -> int:
+    if df.empty:
+        return 0
+    with _connect(db_path) as conn:
+        _create(conn, table, columns, text_cols, pk)
+    return _write(df, columns, table, db_path, replace)
 
 
 def load_ssi_quotes(db_path: Path, day: str | None = None) -> pd.DataFrame:

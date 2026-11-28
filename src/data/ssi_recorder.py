@@ -1,5 +1,9 @@
 """Bộ ghi sổ lệnh SSI qua WebSocket (nguồn PHỤ, chạy song song với bộ ghi NEO, không thay thế REST của NEO).
 
+Từ 28/11/2026 ghi thêm số trực tiếp để trang Tổng quan và Chi tiết mã nhảy theo (bảng `ssi_live`: giá khớp, trần sàn, nước ngoài,
+bản mới nhất mỗi mã; `ssi_index_ticks`: 4 chỉ số trong ngày). Định dạng các tin này theo tài liệu SSI, CHƯA đối chiếu với luồng
+thật; kiểm bằng scripts/check_ssi_live.py. Giá không phải đơn vị đồng (dưới 1.000) để trống, không tự đổi.
+
 Ghi ba thứ, tất cả ở nơi riêng nên không đụng dữ liệu NEO:
   1. bảng `ssi_quotes` trong market.db: sổ lệnh 3 mức của từng mã VN30 cứ mỗi `interval` giây (mặc định 5), kèm n_msgs
      (số tin trong khoảng đó; 0 nghĩa là giữ lại trạng thái cũ), age_ms (tin cuối cách mốc bao lâu) và src_ts (giờ trong tin);
@@ -39,8 +43,8 @@ import websockets
 from neo_api.config import TZ
 
 from .snapshot import in_trading_hours
-from .ssi import STREAM_URL, SSI_QUOTE_COLUMNS, SsiClient, SsiError
-from .storage import save_ssi_quotes
+from .ssi import STREAM_URL, SSI_LIVE_COLUMNS, SSI_QUOTE_COLUMNS, SSI_TICK_COLUMNS, SsiClient, SsiError
+from .storage import save_ssi_live, save_ssi_quotes, save_ssi_ticks
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +55,47 @@ STALE_SECONDS = 900          # mã quá 15 phút không có tin thì không ghi 
 WATCHDOG_STEP = 5.0          # giây mỗi lần chờ tin (để còn kiểm tra lệnh dừng)
 WATCHDOG_SECONDS = 60.0      # trong giờ khớp lệnh, im lặng quá lâu = kết nối chết
 LEVELS = 3                   # HOSE chỉ có 3 mức giá
+INDEX_CODES = ("VNINDEX", "VN30", "HNXINDEX", "UPCOMINDEX")
+INDEX_ALIASES = {"HNXUPCOMINDEX": "UPCOMINDEX"}
+MIN_DONG = 1000              # giá dưới mức này không thể là đồng
+
+# trường của tin -> cột, theo tài liệu SSI
+TRADE_PRICES = {"p": "last_px", "a": "avg_px", "o": "open_px", "h": "high_px", "l": "low_px"}
+TRADE_QTYS = {"q": "last_vol", "v": "total_vol"}
+MARKET_PRICES = {"ref": "ref_px", "ce": "ceil_px", "fl": "floor_px"}
+ROOM_QTYS = {"bq": "foreign_buy_vol", "bv": "foreign_buy_val", "sq": "foreign_sell_vol", "sv": "foreign_sell_val",
+             "tr": "room_total", "cr": "room_left"}
+SUMMARY_NUMBERS = {"v": "index_value", "c": "index_change", "cr": "index_pct", "adv": "advances", "dec": "declines",
+                   "nc": "no_change", "ce": "ceilings", "fl": "floors", "tmq": "total_match", "tmv": "total_match_value",
+                   "tqp": "total_deal", "tvp": "total_deal_value"}
+
+
+def subscription_groups(symbols: list[str], index: str = "VN30", only_quotes: bool = False) -> list[list[str]]:
+    """Mỗi nhóm gửi một lệnh SUBSCRIBE riêng, sổ lệnh đứng đầu một mình: chủ đề khác bị từ chối thì sổ lệnh vẫn chạy."""
+    quotes = [[f"quote.{index}@*"]]
+    if only_quotes:
+        return quotes
+    return [*quotes, [f"trade.{index}@*"], [f"room.{index}@*"], [f"market.{s}" for s in symbols],
+            [f"indexsummary.{c}" for c in INDEX_CODES], [f"trade.index.{c}" for c in INDEX_CODES]]
+
+
+def message_kind(topic: str, data: dict) -> str:
+    """Loại tin theo chủ đề; không có chủ đề thì theo các trường có trong tin."""
+    head = topic.lower()
+    for prefix, kind in (("indexsummary.", "indexsummary"), ("trade.index.", "trade.index"), ("quote.", "quote"),
+                         ("trade.", "trade"), ("room.", "room"), ("market.", "market")):
+        if head.startswith(prefix):
+            if kind == "market" and not {"ref", "ce", "fl"} & set(data):
+                return "flag"
+            return kind
+    if head:
+        return "unknown"
+    if "bids" in data:
+        return "quote"
+    for key, kind in (("adv", "indexsummary"), ("ref", "market"), ("bq", "room"), ("p", "trade")):
+        if key in data:
+            return kind
+    return "unknown"
 
 
 def _px(v: object) -> object:
@@ -78,6 +123,17 @@ def parse_levels(levels: object) -> list[tuple[object, float]]:
     return out
 
 
+def _number(v: object) -> float:
+    x = pd.to_numeric(v, errors="coerce")
+    return float("nan") if pd.isna(x) else float(x)
+
+
+def message_day(t: object) -> str | None:
+    """Ngày trong tin (YYYY/MM/DD ...) dạng YYYY-MM-DD; không đọc được thì None."""
+    s = str(t or "")[:10].replace("/", "-")
+    return s if len(s) == 10 and s[4] == "-" and s[7] == "-" else None
+
+
 def parse_src_time(t: object) -> pd.Timestamp | None:
     try:
         return pd.to_datetime(str(t), format="%Y/%m/%d %H:%M:%S").tz_localize(TZ)
@@ -101,7 +157,12 @@ class SsiBarRecorder:
         self.longest_gap = 0.0
         self.reconnects = 0
         self.conn_seconds: list[float] = []
-        self.stats: dict = {"messages": 0, "quotes": 0, "other": Counter(), "parse_errors": 0, "watchdog": 0,
+        self.live: dict[str, dict] = {}          # mã -> số trực tiếp mới nhất trong ngày (gộp trade, market, room)
+        self.live_day: str | None = None
+        self.indices: dict[str, dict] = {}       # mã chỉ số -> bản mới nhất
+        self.index_changed: set[str] = set()
+        self.stats: dict = {"channels": Counter(), "other_day": 0, "unit_suspect": 0,
+                            "messages": 0, "quotes": 0, "other": Counter(), "parse_errors": 0, "watchdog": 0,
                             "per_symbol": Counter(), "levels_seen": Counter(), "lag_sum": 0.0, "lag_n": 0,
                             "lag_max": None, "lag_min": None}
 
@@ -128,8 +189,14 @@ class SsiBarRecorder:
             self.stats["other"]["PING"] += 1
             return json.dumps({"method": "PONG", "channel": "HEARTBEAT", "time": msg.get("time")})
         data = msg.get("data")
-        if msg.get("channel") == "DATA" and isinstance(data, dict) and "bids" in data:
-            self._update_quote(data, now)
+        if msg.get("channel") == "DATA" and isinstance(data, dict):
+            topic = str(msg.get("topic") or "").split("@")[0]
+            kind = message_kind(topic, data)
+            self.stats["channels"][kind] += 1
+            if kind == "quote" and "bids" in data:
+                self._update_quote(data, now)
+            elif kind in ("trade", "market", "room", "indexsummary", "trade.index"):
+                self._update_live(kind, topic, data, now)
             return None
         kind = msg.get("method") or ("error:%s" % msg.get("code") if "code" in msg else msg.get("channel") or "khác")
         self.stats["other"][f"{kind}:{msg.get('status')}" if "status" in msg else str(kind)] += 1
@@ -161,6 +228,76 @@ class SsiBarRecorder:
         self.n_msgs[sym] += 1
         self.stats["quotes"] += 1
         self.stats["per_symbol"][sym] += 1
+
+    def _price(self, v: object) -> float:
+        x = _number(v)
+        if pd.isna(x) or x <= 0:
+            return float("nan")
+        if x < MIN_DONG:
+            self.stats["unit_suspect"] += 1
+            return float("nan")
+        return x
+
+    def _update_live(self, kind: str, topic: str, data: dict, now: pd.Timestamp) -> None:
+        today = now.strftime("%Y-%m-%d")
+        sent = message_day(data.get("t"))
+        if sent is not None and sent != today:           # ảnh chụp của phiên trước gửi lại lúc đăng ký
+            self.stats["other_day"] += 1
+            return
+        if self.live_day != today:
+            self.live, self.indices, self.index_changed, self.live_day = {}, {}, set(), today
+        suffix = topic.split(".")[-1].upper() if topic else ""
+        name = str(data.get("s") or "").strip().upper()
+        if kind in ("indexsummary", "trade.index") or name in INDEX_CODES or name in INDEX_ALIASES:
+            code = INDEX_ALIASES.get(suffix, suffix)
+            if code not in INDEX_CODES:
+                code = INDEX_ALIASES.get(name, name)
+            if code not in INDEX_CODES:
+                self.stats["parse_errors"] += 1
+                return
+            self._update_index(code, "indexsummary" if kind == "indexsummary" else "trade.index", data)
+            return
+        sym = name or suffix
+        if not sym:
+            self.stats["parse_errors"] += 1
+            return
+        row = self.live.setdefault(sym, {})
+        if kind == "trade":
+            row.update({col: self._price(data[k]) for k, col in TRADE_PRICES.items() if k in data})
+            row.update({col: _qty(data[k]) for k, col in TRADE_QTYS.items() if k in data})
+            src = parse_src_time(data.get("t"))
+            row["trade_ts"] = src.isoformat() if src is not None else None
+        elif kind == "market":
+            row.update({col: self._price(data[k]) for k, col in MARKET_PRICES.items() if k in data})
+        else:
+            row.update({col: _qty(data[k]) for k, col in ROOM_QTYS.items() if k in data})
+
+    def _update_index(self, code: str, kind: str, data: dict) -> None:
+        old = self.indices.get(code)
+        src = parse_src_time(data.get("t"))
+        stamp = src.isoformat() if src is not None else None
+        if kind == "indexsummary":
+            row = {col: _number(data.get(k)) for k, col in SUMMARY_NUMBERS.items()}
+            row.update({"session": str(data.get("ss") or ""), "src_ts": stamp, "full": True})
+        elif old and old.get("full"):
+            return                                       # đã có bản tổng hợp thì không trộn điểm lẻ vào số đi kèm của nó
+        else:
+            row = {"index_value": _number(data.get("p")), "src_ts": stamp, "full": False}
+        if pd.isna(row["index_value"]) or row["index_value"] <= 0:
+            return
+        self.indices[code] = row
+        self.index_changed.add(code)
+
+    def _write_live(self, slot: pd.Timestamp) -> None:
+        if self.live_day != slot.strftime("%Y-%m-%d"):
+            return
+        if self.live:
+            rows = [{**row, "day": self.live_day, "symbol": sym, "ts": slot} for sym, row in self.live.items()]
+            save_ssi_live(pd.DataFrame(rows).reindex(columns=SSI_LIVE_COLUMNS), self.db_path)
+        if self.index_changed:
+            rows = [{**self.indices[c], "ts": slot, "index_code": c} for c in sorted(self.index_changed)]
+            save_ssi_ticks(pd.DataFrame(rows).reindex(columns=SSI_TICK_COLUMNS), self.db_path)
+            self.index_changed.clear()
 
     # ---------- chụp theo mốc ----------
     def slot(self, now: pd.Timestamp) -> pd.Timestamp:
@@ -194,6 +331,7 @@ class SsiBarRecorder:
         self.flush_raw(now)
         if not in_trading_hours(now) or LUNCH_START <= slot.time() < LUNCH_END:
             return 0
+        self._write_live(slot)
         rows = []
         for sym, (seen, row, src) in state.items():
             age = (slot - seen).total_seconds()
@@ -224,6 +362,7 @@ class SsiBarRecorder:
     def write_stats(self, now: pd.Timestamp) -> None:
         s = self.stats
         out = {"updated_at": now.isoformat(), "messages": s["messages"], "quotes": s["quotes"],
+               "channels": dict(s["channels"]), "other_day": s["other_day"], "unit_suspect": s["unit_suspect"],
                "other": dict(s["other"]), "parse_errors": s["parse_errors"], "watchdog": s["watchdog"],
                "symbols_seen": len(s["per_symbol"]), "per_symbol": dict(s["per_symbol"]),
                "levels_seen": dict(s["levels_seen"]), "longest_gap_seconds": round(self.longest_gap, 1),
@@ -249,7 +388,7 @@ def _status_of(exc: Exception) -> int | None:
     return getattr(getattr(exc, "response", None), "status_code", None)
 
 
-async def stream_forever(rec: SsiBarRecorder, client: SsiClient, topics: list[str],
+async def stream_forever(rec: SsiBarRecorder, client: SsiClient, topics: list,
                          stop: threading.Event | None = None, sleep=asyncio.sleep) -> None:
     """Nối, đăng ký, nhận tin; mất kết nối hoặc im lặng quá lâu thì nối lại bằng token mới, chờ tăng dần."""
     backoff = 1.0
@@ -258,8 +397,11 @@ async def stream_forever(rec: SsiBarRecorder, client: SsiClient, topics: list[st
         try:
             token = await asyncio.to_thread(client.token)
             async with _connect(token) as ws:
-                await ws.send(json.dumps({"method": "SUBSCRIBE", "channel": "DATA", "topics": topics}))
-                log.info("SSI: đã nối và đăng ký %s", ", ".join(topics))
+                groups = [topics] if topics and isinstance(topics[0], str) else topics
+                for group in groups:
+                    await ws.send(json.dumps({"method": "SUBSCRIBE", "channel": "DATA", "topics": group}))
+                log.info("SSI: đã nối và đăng ký %s",
+                         ", ".join(g[0] + (f" (+{len(g) - 1})" if len(g) > 1 else "") for g in groups))
                 started, silent = rec.now(), 0.0
                 backoff = 1.0
                 while True:
@@ -300,7 +442,7 @@ async def stream_forever(rec: SsiBarRecorder, client: SsiClient, topics: list[st
         backoff = min(backoff * 2, 60.0)
 
 
-async def ssi_main(rec: SsiBarRecorder, client: SsiClient, topics: list[str], stop: threading.Event | None = None) -> None:
+async def ssi_main(rec: SsiBarRecorder, client: SsiClient, topics: list, stop: threading.Event | None = None) -> None:
     async def ticker() -> None:
         while not (stop and stop.is_set()) and rec.now().time() < END_TIME:
             await asyncio.sleep(0.5)

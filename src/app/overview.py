@@ -1,7 +1,8 @@
 """Trang "Tổng quan thị trường": 4 chỉ số, bảng giá VN30, độ rộng, độ sâu và thanh khoản thị trường.
 
 Dữ liệu đọc từ market.db và data/raw/<ngày>/market.json, không gọi NEO trực tiếp nên trang không giữ mật khẩu hay token.
-Ngày NEO không ghi được mà đã nạp số SSI (scripts/fetch_ssi_overview.py) thì hiện 4 chỉ số và VN30 từ SSI, có nhãn "SSI".
+Ngày NEO không ghi được thì hiện 4 chỉ số và VN30 từ SSI, có nhãn "SSI": đang trong phiên lấy luồng trực tiếp do bộ ghi SSI ghi,
+sau phiên lấy tổng kết ngày (scripts/fetch_ssi_overview.py).
 Thẻ chỉ số cập nhật theo vòng hỏi nhanh của bộ ghi (mặc định 5 giây); sổ lệnh, bảng giá và độ sâu theo chu kỳ 1 phút.
 """
 from __future__ import annotations
@@ -35,7 +36,7 @@ from neo_api.config import TZ, get_settings  # noqa: E402
 from data.special_days import no_data_message  # noqa: E402
 from data.candle_store import DEFAULT_PATH as CANDLE_DB  # noqa: E402
 from data.ssi import load_ssi_minute_quotes  # noqa: E402
-from data.ssi_overview import load_ssi_overview, ssi_overview_days  # noqa: E402
+from data.ssi_overview import load_ssi_overview, ssi_last_time, ssi_overview_days  # noqa: E402
 from symbol_dialog import open_symbol_dialog  # noqa: E402
 from theme import (BORDER, CE, CHART_CONFIG, FAINT, FLAT, FLR, GRID, HUE, INK, MUTED, NEG, PANEL, POS, REF, SPARK,  # noqa: E402
                    base_layout, group, hide_lunch, how_to_read, is_dark, naive_vn, vn)
@@ -182,10 +183,12 @@ with st.sidebar:
 
 is_ssi = day in ssi_days
 ssi_ts = None            # giờ của số SSI mới nhất (chỉ có ở ngày SSI)
+ssi_live = False         # ngày SSI chưa có tổng kết: số lấy từ luồng trực tiếp
 if is_ssi:
     candle_version = CANDLE_DB.stat().st_mtime if CANDLE_DB.exists() else 0.0
     ssi_data, quotes = load_ssi_page(str(db_path), version, candle_version, f"{day:%Y-%m-%d}")
     idx, market_json, cards, board, ssi_ts = ssi_data["minutes"], {}, ssi_data["cards"], ssi_data["board"], ssi_data["book_ts"]
+    ssi_live = ssi_data["live"]
 else:
     idx = load_idx_day(str(db_path), version, f"{day:%Y-%m-%d}")
     market_json = load_market_json(ROOT / "data", day)
@@ -203,14 +206,14 @@ def tone(x: float) -> str:
     return "up" if x > 0 else "dn" if x < 0 else ""
 
 
-def _chips_html(trade_day, data_ts, live: bool, fast: bool = False, source: str = "") -> str:
+def _chips_html(trade_day, data_ts, live: bool, fast: bool = False, source: str = "", streaming: bool = False) -> str:
     """Chip đầu trang tính theo ĐỒNG HỒ THẬT mỗi lần vẽ: phiên hiện tại, giờ hiện tại, giờ của bản ghi cuối, kết nối."""
     now = pd.Timestamp.now(tz=TZ)
     out = [f'<span class="chip">Phiên {trade_day:%d/%m/%Y}</span>', f'<span class="chip">{now:%H:%M:%S}</span>']
     if data_ts is not None:
         when = f"{data_ts:%H:%M}" + ("" if data_ts.date() == now.date() else f" ngày {data_ts:%d/%m}")
         out.append(f'<span class="chip">Dữ liệu {source + " " if source else ""}lúc {when}</span>')
-        if data_ts.date() == now.date() and source != "SSI":     # ngày SSI nạp sau phiên: không có trạng thái "đang nhận"
+        if data_ts.date() == now.date() and (source != "SSI" or streaming):   # số SSI nạp sau phiên: không có trạng thái "đang nhận"
             age = max((now - data_ts).total_seconds() / 60, 0)
             if age <= 5:
                 ago = f"cách {age * 60:.0f} giây" if age < 1.5 else f"cách {age:.0f} phút"
@@ -226,7 +229,11 @@ def render_chips(trade_day, day, live: bool, ssi_ts=None) -> None:
     """Chạy lại mỗi giây chỉ riêng khối chip để đồng hồ chạy; không vẽ lại cả trang. Giờ "Dữ liệu lúc" đọc thẳng từ
     cơ sở dữ liệu mỗi lần vẽ nên đổi theo từng bản ghi mới của bộ ghi."""
     if ssi_ts is not None:                      # ngày SSI: không có bản ghi NEO để hỏi giờ
-        st.html(_chips_html(trade_day, ssi_ts, False, source="SSI"))
+        if ssi_live:
+            newest = ssi_last_time(db_path, f"{day:%Y-%m-%d}")
+            st.html(_chips_html(trade_day, newest or ssi_ts, live, source="SSI", streaming=True))
+        else:
+            st.html(_chips_html(trade_day, ssi_ts, False, source="SSI"))
     else:
         st.html(_chips_html(trade_day, latest_ts(db_path, f"{day:%Y-%m-%d}"), live))
 
@@ -258,7 +265,11 @@ if _theme_to_set:          # Streamlit chỉ đọc chủ đề lúc tải trang
 if day != trade_day:
     msg = no_data_message(trade_day, day, days)
     st.html(f'<div class="notice" style="margin:4px 0 8px">{msg}</div>')
-if is_ssi:
+if is_ssi and ssi_live:
+    st.html(f'<div class="notice" style="margin:4px 0 8px"><b>Phiên {day:%d/%m/%Y} lấy trực tiếp từ SSI</b> (NEO không ghi phiên này). '
+            "Có 4 chỉ số và VN30. Giá khớp, khối lượng, trần, sàn và chỉ số từ luồng SSI, chưa đối chiếu với số cuối ngày; giá trị khớp "
+            "từng mã, nước ngoài ròng, bảng giá HOSE/HNX/UPCoM và phái sinh để trống. Đường chỉ số và Thấp–Cao tính từ lúc bộ ghi bắt đầu chạy.</div>")
+elif is_ssi:
     st.html(f'<div class="notice" style="margin:4px 0 8px"><b>Phiên {day:%d/%m/%Y} lấy từ SSI</b> vì NEO không ghi được. Có 4 chỉ số và '
             "VN30. SSI không có giá trần, sàn, bảng giá HOSE/HNX/UPCoM, phái sinh và số mã tăng giảm ngoài VN-Index: các chỗ đó để trống. "
             "Khối lượng và giá trị chỉ số gồm cả thỏa thuận. UPCoM-Index của SSI từng lệch số chốt NEO tới 0,72 điểm.</div>")
@@ -314,8 +325,12 @@ def card_html(r: pd.Series, idx: pd.DataFrame, day, market_json: dict) -> str:
 def _cards_block(day, market_json: dict, live: bool) -> None:
     """4 thẻ chỉ số. Ở chế độ Trực tiếp khối này tự chạy lại mỗi 5 giây và đọc lại chỉ số của ngày từ cơ sở dữ liệu;
     phần còn lại của trang chỉ chạy lại khi bộ ghi ghi thêm sổ lệnh/bảng giá (mỗi phút)."""
-    idx_now = load_market_index(db_path, f"{day:%Y-%m-%d}") if live and not is_ssi else idx
-    cards_now = cards if is_ssi else index_cards(idx_now, day, market_json)
+    if is_ssi and ssi_live and live:
+        fresh = load_ssi_overview(db_path, CANDLE_DB, day)
+        idx_now, cards_now = fresh["minutes"], fresh["cards"]
+    else:
+        idx_now = load_market_index(db_path, f"{day:%Y-%m-%d}") if live and not is_ssi else idx
+        cards_now = cards if is_ssi else index_cards(idx_now, day, market_json)
     if cards_now.empty:
         st.caption("Chưa có dữ liệu chỉ số (NEO 4.3) cho ngày này. Bộ ghi bản mới lưu chỉ số liên tục; "
                    "các ngày ghi trước đó chỉ có chỉ số cuối ngày nếu bộ ghi đã chạy tới hết phiên.")
@@ -352,6 +367,9 @@ def _board_panel(day, live: bool) -> None:
                 st.caption(f"Phiên này lấy từ SSI, chỉ có bảng giá VN30: chưa có {GROUP_LABELS[grp]}.")
                 return
             view, snap_ts = board, ssi_ts
+            if ssi_live and live:
+                fresh = load_ssi_overview(db_path, CANDLE_DB, day)
+                view, snap_ts = fresh["board"], fresh["book_ts"]
         elif grp == "FU":
             kind = "future"
             fut_now = load_futures(db_path) if live else fut_all
@@ -396,7 +414,10 @@ def _board_panel(day, live: bool) -> None:
         total = len(shown_board)
         flash_note = (" Ô tô nền là giá trị vừa đổi so với lần cập nhật trước: xanh lá nếu giá trên TC, đỏ nếu dưới TC, "
                       "vàng nếu bằng TC.")
-        if is_ssi:
+        if is_ssi and ssi_live:
+            cap = (f"Sổ lệnh SSI lúc {snap_ts:%H:%M:%S}; giá khớp, khối lượng, trần, sàn và tham chiếu từ luồng trực tiếp của SSI. Giá tính "
+                   "bằng nghìn đồng, khối lượng bằng cổ phiếu. Ô chưa nhận được số thì để trống; nước ngoài ròng để trống." + flash_note)
+        elif is_ssi:
             cap = (f"Sổ lệnh SSI lúc {snap_ts:%H:%M:%S}; giá khớp, thay đổi và tổng khối lượng là tổng kết ngày của SSI. Giá tính bằng nghìn "
                    "đồng, khối lượng bằng cổ phiếu. Giá trần, sàn, khối lượng khớp lần cuối và nước ngoài ròng không có số đã đối chiếu nên "
                    "để trống. Sổ lệnh để trống nếu bộ ghi dừng trước 14:45.")
@@ -455,7 +476,8 @@ with c2, st.container(border=True, key="panel_breadth"):
     if b.empty:
         st.caption("Chưa có dữ liệu độ rộng.")
     else:
-        st.caption("Tỷ lệ số mã tăng, đứng giá, giảm (SSI, chỉ có VN-Index; tăng gồm trần, giảm gồm sàn)." if is_ssi
+        st.caption("Tỷ lệ số mã tăng, đứng giá, giảm (luồng SSI; tăng gồm trần, giảm gồm sàn)." if is_ssi and ssi_live
+                   else "Tỷ lệ số mã tăng, đứng giá, giảm (SSI, chỉ có VN-Index; tăng gồm trần, giảm gồm sàn)." if is_ssi
                    else "Tỷ lệ số mã tăng, đứng giá, giảm của từng chỉ số (NEO 4.3).")
         names = [INDEX_NAMES.get(c, c) for c in b["index_code"]]
         fig = go.Figure()
@@ -520,7 +542,8 @@ with st.container(border=True, key="panel_liquidity"):
     if is_ssi:
         totals = [f"{label}: {vn(v / 1e9)} tỷ đồng" for code, label in (("VNINDEX", "HOSE"), ("HNXINDEX", "HNX"), ("UPCOMINDEX", "UPCoM"))
                   for v in cards.loc[cards["index_code"] == code, "sum_value"] if not pd.isna(v)]
-        st.caption("SSI chỉ có tổng giá trị giao dịch cuối ngày (gồm cả thỏa thuận), không có diễn biến trong phiên. "
+        st.caption(("Tổng giá trị giao dịch tới số SSI mới nhất (gồm cả thỏa thuận). " if ssi_live else
+                    "SSI chỉ có tổng giá trị giao dịch cuối ngày (gồm cả thỏa thuận), không có diễn biến trong phiên. ")
                    + (" · ".join(totals) if totals else "Chưa có số."))
     elif not tv.empty:
         st.caption("Giá trị giao dịch lũy kế trong ngày của từng sàn (tỷ đồng, NEO 4.3). Mỗi sàn một ô với thang đo riêng, "

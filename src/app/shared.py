@@ -24,7 +24,7 @@ from analytics.lrs import DEFAULT_WEIGHTS, compute_lrs, lrs_thresholds_past, lrs
 from data.schema import limit_lock_side, normalize_quotes
 from data.special_days import (exclude_from_baseline, load_special_days, special_day_map,  # noqa: E402
                                special_days_path)
-from data.ssi import load_ssi_daily, load_ssi_minute_quotes, ssi_quote_days  # noqa: E402
+from data.ssi import load_ssi_daily, load_ssi_live, load_ssi_minute_quotes, ssi_quote_days  # noqa: E402
 from data.ssi_overview import ssi_last_book, ssi_symbol_day  # noqa: E402
 from analytics.universe import screen_universe  # noqa: E402
 from data.candle_store import DEFAULT_PATH as CANDLE_DB, load_daily_closes  # noqa: E402
@@ -223,8 +223,9 @@ def _ssi_day(db_path: str, version: float, day: str) -> tuple[pd.DataFrame, pd.D
 
 def ssi_symbol_of(day: str, symbol: str) -> dict | None:
     """Số SSI của một mã trong một ngày NEO không ghi được (data/ssi_overview.ssi_symbol_day); None nếu không có sổ lệnh."""
-    book, daily = _ssi_day(str(get_settings().db_path), db_version(), day)
-    return ssi_symbol_day(book, daily, dt.date.fromisoformat(day), symbol)
+    db = str(get_settings().db_path)
+    book, daily = _ssi_day(db, db_version(), day)
+    return ssi_symbol_day(book, daily, dt.date.fromisoformat(day), symbol, load_ssi_live(Path(db), day))
 
 
 def board_dates() -> list[str]:
