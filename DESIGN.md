@@ -57,8 +57,8 @@ SSI FastConnect (lịch ngày, sổ lệnh dự phòng) ┴→ bộ ghi → SQLi
   cùng các phút với NEO) và **dán nhãn "SSI"**. Ngày có NEO luôn dùng NEO. Không trộn hai nguồn thành một số mà không có nhãn.
   Kho chưa từng ghi NEO (người chỉ có SSI) vẫn dùng được và giao diện ghi nguồn SSI.
   Sổ lệnh SSI theo phút chỉ gồm phút đã trọn theo dữ liệu đã nhận (`ssi.ssi_cutoff`); chế độ Trực tiếp theo dõi phút SSI mới nhất ở ngày không có NEO.
-- **Số trực tiếp SSI (chạy thật 30/11; chưa đối chiếu với số cuối ngày):** tham chiếu, trần, sàn lấy từ masterdata lúc bộ ghi khởi động (kênh
-  `market` không gửi giữa phiên); mã phiên "C" của SSI trong giờ khớp lệnh liên tục nghĩa là đang khớp. `ssi_live` và `ssi_index_ticks` CHỈ để hiển thị trong phiên, không vào xếp hạng, cảnh báo,
+- **Số trực tiếp SSI (chạy thật và so với số cuối ngày 30/11, một phiên; kết quả ở README):** tham chiếu, trần, sàn lấy từ masterdata lúc bộ ghi khởi động (kênh
+  `market` không gửi giữa phiên); mã phiên "C" của SSI trong giờ khớp lệnh liên tục nghĩa là đang khớp (SSI gửi "C" suốt ngày nên nhãn lúc nghỉ trưa và ATC chưa đúng). `ssi_live` và `ssi_index_ticks` CHỈ để hiển thị trong phiên, không vào xếp hạng, cảnh báo,
   Bộ lọc hay web. Có tổng kết ngày thì tổng kết thay thế. Giá dưới 1.000 (không phải đồng) bị bỏ; giá trị khớp từng mã và nước ngoài ròng để trống.
 - **Tổng quan ở ngày SSI:** chỉ ngày NEO không có dữ liệu nào, có sổ lệnh SSI và có **đủ 4 chỉ số** (tổng kết ngày, hoặc luồng trực tiếp khi chưa nạp tổng kết; số trực tiếp theo bullet trên, thêm trần, sàn,
   tham chiếu, số mã tăng giảm nếu luồng gửi, đường chỉ số từ lúc bộ ghi chạy). Với tổng kết ngày: hiện 4 thẻ chỉ số, đường 1 phút, bảng giá và độ sâu

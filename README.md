@@ -26,12 +26,12 @@ Danh sách theo dõi ở thanh bên (mọi trang) lưu trong `data/watchlist.jso
 ## Trạng thái hiện tại
 - Chạy trên **dữ liệu NEO thật** do bộ ghi lưu vào `data/market.db` (các phiên từ 28/10/2026; đến 20/11/2026 có 13 phiên đủ 225 lần
   chụp sổ lệnh mỗi phiên: 28/10, 29/10, 3/11, 4/11, 9/11, 10/11, 11/11, 13/11, 16/11, 17/11, 18/11, 19/11, 20/11; phiên 30/10 có 221 lần;
-  2/11, 5/11, 6/11 dở dang). Phiên 12/11 (bộ ghi NEO dừng sớm), 26/11 và 27/11 (không ghi được NEO) dùng dữ liệu SSI, có nhãn "SSI" (xem mục Nguồn phụ SSI).
+  2/11, 5/11, 6/11 dở dang). Phiên 12/11 (bộ ghi NEO dừng sớm), 26/11, 27/11 và 30/11 (không ghi được NEO; 30/11 chỉ từ 10:52) dùng dữ liệu SSI, có nhãn "SSI" (xem mục Nguồn phụ SSI).
   Giao diện chỉ dùng dữ liệu thật: NEO là nguồn chính, SSI bù các ngày NEO không ghi được (có nhãn "SSI"). Dữ liệu mô phỏng (`data_sample/`) KHÔNG còn là lựa chọn trên
   giao diện (25/11/2026), chỉ còn trong mã để kiểm thử; máy chưa có dữ liệu thật thì các trang báo rõ "Chưa có dữ liệu".
 - REST đã xác nhận bằng dữ liệu thật: 4.3, 4.4, 4.5, 4.6, 4.7 (30 mã VN30 một lần gọi), 4.9. REST là nguồn chính thức.
 - **Số trực tiếp từ SSI đã chạy với luồng thật ngày 30/11/2026** (từ 10:52, trong phiên sáng): có sổ lệnh, giá khớp, nước ngoài, 4 chỉ số.
-  Lúc 10:59 điểm và mức thay đổi của 4 chỉ số trùng SSI iBoard. Chưa so với số cuối ngày. Xem mục "Realtime bằng SSI".
+  Lúc 10:59 điểm và mức thay đổi của 4 chỉ số trùng SSI iBoard; sau phiên, giá và khối lượng khớp số cuối ngày 30/30 mã. Xem mục "Realtime bằng SSI".
 - WebSocket đã kết nối thật qua `wss://`, nhận schema Avro bằng bước "sync" và giải mã được mọi kênh (2/11/2026).
   Bộ ghi WebSocket chạy song song để đối chiếu với REST (xem mục cuối).
 - Ứng dụng chỉ đọc dữ liệu thị trường. Token của tài khoản chứng khoán có thể đặt lệnh thật, nên đừng bao giờ chia sẻ token hay mật khẩu.
@@ -169,13 +169,22 @@ python scripts/check_ssi_live.py              # sau vài phút: kênh nào có t
 ```
 - **Nhảy trong phiên:** Tổng quan (4 chỉ số, đường chỉ số, số mã tăng giảm, bảng VN30 và độ sâu), Chi tiết mã (giá, trần, sàn, khối lượng, sổ lệnh);
   thẻ chỉ số và bảng giá ở Tổng quan đọc lại mỗi 5 giây. Chi tiết mã, Radar và phần thanh khoản cập nhật mỗi phút.
-- **Để trống:** giá trị khớp từng mã, nước ngoài ròng (đã ghi nhưng chưa đối chiếu), bảng HOSE/HNX/UPCoM, ETF, chứng quyền, phái sinh.
+- **Để trống:** giá trị khớp từng mã, nước ngoài ròng (đã ghi, khớp số cuối ngày 30/11 nhưng trang chưa hiện), bảng HOSE/HNX/UPCoM, ETF, chứng quyền, phái sinh.
   Ô nào chưa nhận được tin cũng để trống. Giá nhận được dưới 1.000 (không phải đơn vị đồng) bị bỏ, không tự đổi.
 - Đường chỉ số và Thấp–Cao tính từ lúc bộ ghi bắt đầu chạy. Ngày có sổ lệnh NEO vẫn dùng NEO.
 - **Tham chiếu, trần, sàn** lấy lúc bộ ghi khởi động từ `/api/v3/data/masterdata` (30/30 mã ngày 30/11, tham chiếu trùng giá đóng cửa 27/11 ở
   các mã đã xem): luồng trực tiếp không gửi kênh `market` cho người nối giữa phiên. Khởi động lại bộ ghi thì giá khớp của mỗi mã trống đến lần khớp kế tiếp.
 - Sau 15:05 nạp tổng kết ngày (`fetch_ssi_overview.py`, hoặc `gop_va_day.py` tự gọi): tổng kết thay cho số trực tiếp; chạy lại `check_ssi_live.py`
   để so giá đóng cửa, khối lượng và chỉ số.
+- **Đối chiếu số trực tiếp với số cuối ngày, phiên 30/11/2026** (30 mã VN30, bộ ghi chạy từ 10:52):
+  - Giá đóng cửa, mở, cao, thấp, tổng khối lượng: khớp 30/30. Giá tham chiếu bằng giá đóng cửa trừ mức thay đổi: 30/30.
+  - Nước ngoài mua và bán, cả khối lượng và giá trị: khớp 30/30.
+  - Điểm VN-Index, VN30, HNX-Index trùng; UPCoM-Index lệch 0,01. Số mã tăng, giảm, đứng giá, trần, sàn của VN-Index trùng.
+  - Khớp lệnh (khối lượng, giá trị) của VN-Index và VN30 trùng; của HNX và UPCoM số trực tiếp thấp hơn dưới 1%.
+  - **Giao dịch thỏa thuận trực tiếp thấp hơn số cuối ngày** (VN-Index 2.405 so với 2.878 tỷ đồng; HNX 20 so với 119 tỷ).
+    Có thể do bản ghi cuối lúc 14:59:55 còn thỏa thuận vẫn tiếp tục, chưa xác nhận.
+- **Nhãn phiên chưa đúng:** SSI gửi mã phiên `C` suốt ngày và không gửi tin chỉ số lúc nghỉ trưa. Theo mã hiện tại thì lúc nghỉ trưa
+  trang vẫn ghi đang khớp lệnh, từ 14:30 (ATC) ghi "Đóng cửa". Chưa sửa.
 - Đừng chạy hai bộ ghi SSI cùng lúc (ví dụ thêm `ghi_hang_ngay.py`): chưa rõ SSI có cho hai kết nối dùng chung khóa hay không.
 
 ## Bộ lọc cổ phiếu HOSE (gợi ý 2 của đề), logic ở `src/analytics/universe.py`, tham số ở `config.toml` mục `[universe]`
@@ -253,11 +262,11 @@ NEO API (và SSI làm nguồn phụ) → thu thập (bộ ghi: `rest_recorder.py
 - NEO chưa công bố giới hạn tần suất, số mã tối đa hay số kết nối tối đa của WebSocket; chưa biết theo dõi 30 mã có ổn không.
 - NEO không có giá nhiều phiên: động lượng 5/10/20 phiên phải tự lưu giá đóng cửa mỗi ngày (`finance/factors.py: daily_closes`).
 - Phát lại theo phút (từ lần chụp REST), chưa phát theo từng thanh 5 giây của WebSocket dù đã ghi.
-- Phiên SSI (12/11, 26/11, 27/11): Chi tiết mã hiện giá và khối lượng từ tổng kết ngày của SSI nhưng trần, sàn và nước ngoài để trống (các phiên này không ghi số trực tiếp); Bộ lọc không có các ngày này và không tính tỷ lệ hấp thụ; đây là phép so chéo nguồn, không tính vào các phiên đủ để kiểm chứng bằng NEO.
+- Phiên SSI (12/11, 26/11, 27/11, 30/11): Chi tiết mã hiện giá và khối lượng từ tổng kết ngày của SSI nhưng trần, sàn và nước ngoài để trống; Bộ lọc không có các ngày này và không tính tỷ lệ hấp thụ; đây là phép so chéo nguồn, không tính vào các phiên đủ để kiểm chứng bằng NEO.
 - Giá đóng cửa SSI có dấu hiệu là giá điều chỉnh cổ tức ở một số ngày (xem mục Nguồn phụ SSI); giá SSI chỉ để hiển thị (Tổng quan và Chi tiết mã ở ngày NEO không ghi được), không dùng để tính điểm.
 - Dữ liệu SSI thời gian thực dùng khi ngày đó không có sổ lệnh NEO: bộ ghi `record_ssi.py` chạy ở cửa sổ riêng (không nằm trong `run_live.py`; `ghi_hang_ngay.py` mở sẵn).
-- Số trực tiếp mới kiểm một phần phiên sáng 30/11: chưa so với số cuối ngày, chưa thấy mã phiên lúc nghỉ trưa và ATC, chưa đối chiếu giá trị
-  nước ngoài, chưa chạy bộ ghi từ trước 9:00.
+- Số trực tiếp mới kiểm trên một phiên (30/11, từ 10:52), chưa chạy bộ ghi từ trước 9:00. Nhãn phiên lúc nghỉ trưa và ATC chưa đúng;
+  giá trị thỏa thuận trực tiếp thấp hơn số cuối ngày (xem mục "Realtime bằng SSI").
   Bảng `ssi_live`, `ssi_index_ticks` không đưa lên web và `gop_va_day.py` không gộp từ thư mục ghi riêng.
 - Quy trình ghi hằng ngày chưa được chạy trọn một ngày với bước nạp số SSI; chưa biết lúc 15:05 SSI đã chốt đủ số hay chưa (có cảnh báo nếu thiếu).
 
