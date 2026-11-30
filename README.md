@@ -1,6 +1,6 @@
 # Bộ lọc cổ phiếu HOSE và Radar thanh khoản VN30
 
-Đồ án cá nhân cuối kỳ, học phần Gói phần mềm ứng dụng cho tài chính 1 (Khoa Tài chính Ngân hàng, UEL).
+Đồ án cá nhân cuối kỳ, học phần Gói phần mềm ứng dụng trong tài chính 1 (Khoa Tài chính Ngân hàng, UEL).
 Bộ lọc cổ phiếu toàn HOSE cho nhà đầu tư cá nhân (gợi ý 2 của đề): cổng thanh khoản theo trung vị giá trị khớp mỗi ngày, rồi xếp hạng động lượng 6-1.
 Radar thanh khoản (gợi ý 3 và 6) vẫn chỉ cho VN30: cho biết mã nào đang khó mua bán và khi nào spread hoặc độ dày sổ lệnh lệch khỏi mức thường lệ của chính mã đó.
 Nguồn dữ liệu chính: NEO API của VPBankS (REST, WebSocket để đối chiếu). Nguồn phụ: SSI FastConnect API (nến ngày cho động lượng,
