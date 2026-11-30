@@ -30,8 +30,8 @@ Danh sách theo dõi ở thanh bên (mọi trang) lưu trong `data/watchlist.jso
   Giao diện chỉ dùng dữ liệu thật: NEO là nguồn chính, SSI bù các ngày NEO không ghi được (có nhãn "SSI"). Dữ liệu mô phỏng (`data_sample/`) KHÔNG còn là lựa chọn trên
   giao diện (25/11/2026), chỉ còn trong mã để kiểm thử; máy chưa có dữ liệu thật thì các trang báo rõ "Chưa có dữ liệu".
 - REST đã xác nhận bằng dữ liệu thật: 4.3, 4.4, 4.5, 4.6, 4.7 (30 mã VN30 một lần gọi), 4.9. REST là nguồn chính thức.
-- **Số trực tiếp từ SSI (28/11/2026): CHƯA chạy với luồng SSI thật.** Mới thử bằng tin dựng theo tài liệu và phát lại trên bản sao kho dữ liệu
-  (sổ lệnh là tin thật ngày 27/11, giá khớp, trần sàn và chỉ số là tin giả). Xem mục "Realtime bằng SSI".
+- **Số trực tiếp từ SSI đã chạy với luồng thật ngày 30/11/2026** (từ 10:52, trong phiên sáng): có sổ lệnh, giá khớp, nước ngoài, 4 chỉ số.
+  Lúc 10:59 điểm và mức thay đổi của 4 chỉ số trùng SSI iBoard. Chưa so với số cuối ngày. Xem mục "Realtime bằng SSI".
 - WebSocket đã kết nối thật qua `wss://`, nhận schema Avro bằng bước "sync" và giải mã được mọi kênh (2/11/2026).
   Bộ ghi WebSocket chạy song song để đối chiếu với REST (xem mục cuối).
 - Ứng dụng chỉ đọc dữ liệu thị trường. Token của tài khoản chứng khoán có thể đặt lệnh thật, nên đừng bao giờ chia sẻ token hay mật khẩu.
@@ -52,7 +52,7 @@ chưa có chữ ký của pandas (xem nhật ký Code Integrity). Cách an toàn
 ## Chạy
 ```
 streamlit run src/app/app.py     # mở bảng điều khiển tại http://localhost:8501
-python -m pytest                 # chạy kiểm thử (465 bài, khoảng 2 phút)
+python -m pytest                 # chạy kiểm thử (472 bài, khoảng 2 phút)
 python scripts/run_live.py       # ngày giao dịch: ghi dữ liệu NEO (hỏi mật khẩu) và mở bảng điều khiển
 python scripts/validate_alerts.py   # kiểm chứng cảnh báo (chữ U, event study, độ nhạy ngưỡng), ghi vào report/kiem-chung/ (chỉ đọc market.db)
 python scripts/record_ssi.py     # cửa sổ riêng: ghi SSI (sổ lệnh, giá khớp, trần sàn, nước ngoài, chỉ số); dự phòng hoặc thay NEO
@@ -160,7 +160,7 @@ Repo công khai nên **không bao giờ commit `.env`** hay `data/market.db`.
   - Chỉ lấy những phút đã trọn theo dữ liệu đã nhận (đang ghi thì không hiện sớm phút dang dở; phút 11:30 theo thanh cuối buổi sáng).
   - Nhãn "· SSI" ở danh sách phiên (Tổng quan, Radar, Chi tiết mã) và ghi chú nguồn trên các trang đó. Trang Bộ lọc không dùng ngày SSI (cần giá khớp và nước ngoài của NEO).
 
-## Realtime bằng SSI (28/11/2026, chưa chạy với luồng thật)
+## Realtime bằng SSI (viết 28/11, chạy thật 30/11/2026)
 Dùng khi không ghi được NEO. Chạy trên máy ghi (bản web không chạy bộ ghi nên không tự nhảy).
 ```
 python scripts/record_ssi.py                  # cửa sổ 1, trước 9:15
@@ -172,6 +172,8 @@ python scripts/check_ssi_live.py              # sau vài phút: kênh nào có t
 - **Để trống:** giá trị khớp từng mã, nước ngoài ròng (đã ghi nhưng chưa đối chiếu), bảng HOSE/HNX/UPCoM, ETF, chứng quyền, phái sinh.
   Ô nào chưa nhận được tin cũng để trống. Giá nhận được dưới 1.000 (không phải đơn vị đồng) bị bỏ, không tự đổi.
 - Đường chỉ số và Thấp–Cao tính từ lúc bộ ghi bắt đầu chạy. Ngày có sổ lệnh NEO vẫn dùng NEO.
+- **Tham chiếu, trần, sàn** lấy lúc bộ ghi khởi động từ `/api/v3/data/masterdata` (30/30 mã ngày 30/11, tham chiếu trùng giá đóng cửa 27/11 ở
+  các mã đã xem): luồng trực tiếp không gửi kênh `market` cho người nối giữa phiên. Khởi động lại bộ ghi thì giá khớp của mỗi mã trống đến lần khớp kế tiếp.
 - Sau 15:05 nạp tổng kết ngày (`fetch_ssi_overview.py`, hoặc `gop_va_day.py` tự gọi): tổng kết thay cho số trực tiếp; chạy lại `check_ssi_live.py`
   để so giá đóng cửa, khối lượng và chỉ số.
 - Đừng chạy hai bộ ghi SSI cùng lúc (ví dụ thêm `ghi_hang_ngay.py`): chưa rõ SSI có cho hai kết nối dùng chung khóa hay không.
@@ -196,7 +198,7 @@ src/finance/    chỉ số thanh khoản (spread, độ sâu, mất cân bằng,
 src/analytics/  cảnh báo bất thường theo khung giờ (baseline.py), điểm rủi ro LRS, bộ lọc cổ phiếu toàn HOSE (universe.py)
 config.toml     MỌI hằng số và ngưỡng của phần phân tích (đọc bằng src/model_config.py; cần Python từ 3.11); ngày đặc biệt ở data/special_days.csv
 src/app/        bảng điều khiển Streamlit: app.py (cổng vào), 4 trang, shared.py (số liệu dùng chung), flipgrid*.py (bản đồ nhiệt thẻ lật)
-tests/          465 bài kiểm thử: hàm tính toán, làm sạch dữ liệu, lưu trữ, bộ ghi, SSI, gộp dữ liệu, bản đồ nhiệt
+tests/          472 bài kiểm thử: hàm tính toán, làm sạch dữ liệu, lưu trữ, bộ ghi, SSI, gộp dữ liệu, bản đồ nhiệt
 scripts/        ghi dữ liệu (ghi_hang_ngay, gop_va_day, run_live, record_rest, record_ws, record_ssi, fetch_ssi_candles, fetch_ssi_overview, check_ssi_live),
                 kiểm tra và đối chiếu (check_*, compare_ws_rest, fetch_ssi_history --check), dựng lại phiên từ dữ liệu gốc (restore_session),
                 xuất dữ liệu (export_web_data, export_data), tạo dữ liệu mô phỏng
@@ -254,7 +256,8 @@ NEO API (và SSI làm nguồn phụ) → thu thập (bộ ghi: `rest_recorder.py
 - Phiên SSI (12/11, 26/11, 27/11): Chi tiết mã hiện giá và khối lượng từ tổng kết ngày của SSI nhưng trần, sàn và nước ngoài để trống (các phiên này không ghi số trực tiếp); Bộ lọc không có các ngày này và không tính tỷ lệ hấp thụ; đây là phép so chéo nguồn, không tính vào các phiên đủ để kiểm chứng bằng NEO.
 - Giá đóng cửa SSI có dấu hiệu là giá điều chỉnh cổ tức ở một số ngày (xem mục Nguồn phụ SSI); giá SSI chỉ để hiển thị (Tổng quan và Chi tiết mã ở ngày NEO không ghi được), không dùng để tính điểm.
 - Dữ liệu SSI thời gian thực dùng khi ngày đó không có sổ lệnh NEO: bộ ghi `record_ssi.py` chạy ở cửa sổ riêng (không nằm trong `run_live.py`; `ghi_hang_ngay.py` mở sẵn).
-- Các kênh giá khớp, chỉ số, trần sàn, nước ngoài của SSI mới viết theo tài liệu, **chưa chạy với luồng thật**; chỉ kênh sổ lệnh đã chạy thật nhiều phiên.
+- Số trực tiếp mới kiểm một phần phiên sáng 30/11: chưa so với số cuối ngày, chưa thấy mã phiên lúc nghỉ trưa và ATC, chưa đối chiếu giá trị
+  nước ngoài, chưa chạy bộ ghi từ trước 9:00.
   Bảng `ssi_live`, `ssi_index_ticks` không đưa lên web và `gop_va_day.py` không gộp từ thư mục ghi riêng.
 - Quy trình ghi hằng ngày chưa được chạy trọn một ngày với bước nạp số SSI; chưa biết lúc 15:05 SSI đã chốt đủ số hay chưa (có cảnh báo nếu thiếu).
 
