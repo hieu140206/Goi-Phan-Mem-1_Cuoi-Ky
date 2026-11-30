@@ -274,6 +274,21 @@ def fetch_summary(client: SsiClient, code: str, frm: str, to: str, is_index: boo
     return df.drop_duplicates(["day", "symbol"], keep="last").reset_index(drop=True)
 
 
+def fetch_master(client: SsiClient, day: str, page_size: int = 100, max_pages: int = 60) -> pd.DataFrame:
+    """Giá tham chiếu, trần, sàn (đồng) của mọi mã trong một ngày (/api/v3/data/masterdata, tự lật trang). day: YYYY-MM-DD.
+    Luồng trực tiếp không gửi các giá này cho người nối giữa phiên (thấy thật 30/11/2026). Trả cột symbol, ref_px, ceil_px, floor_px."""
+    asked = day.replace("-", "/")
+    rows: list[dict] = []
+    for page in range(1, max_pages + 1):
+        body = client.get("/api/v3/data/masterdata", {"from": asked, "to": asked, "pageIndex": page, "pageSize": page_size})
+        rows += _rows(body)
+        if page >= (int(body.get("pagesCount") or 1) if isinstance(body, dict) else 1):
+            break
+    out = [{"symbol": str(r.get("symbol") or "").upper(), "ref_px": _num(r.get("refPrice")), "ceil_px": _num(r.get("ceiling")),
+            "floor_px": _num(r.get("floor"))} for r in rows if _day(r.get("tradingDate")) == day]
+    return pd.DataFrame(out, columns=["symbol", "ref_px", "ceil_px", "floor_px"]).drop_duplicates("symbol", keep="last")
+
+
 def fetch_index_day(client: SsiClient, index_code: str, day: str) -> pd.DataFrame:
     """Chỉ số một ngày (điểm, thanh khoản, số mã tăng/giảm/trần/sàn, mua bán nước ngoài). day dạng YYYY-MM-DD."""
     body = client.get("/api/v3/data/indexSummary", {"index": index_code, "tradingDate": day.replace("-", "/")})

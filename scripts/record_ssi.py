@@ -17,9 +17,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from data.ssi import SsiClient, SsiError  # noqa: E402
+import pandas as pd  # noqa: E402
+
+from data.ssi import SsiClient, SsiError, fetch_master  # noqa: E402
 from data.ssi_recorder import SsiBarRecorder, ssi_main, subscription_groups  # noqa: E402
-from neo_api.config import get_settings  # noqa: E402
+from neo_api.config import TZ, get_settings  # noqa: E402
 
 
 def main() -> None:
@@ -45,6 +47,12 @@ def main() -> None:
                for w in line.split("#")[0].replace(",", " ").split()]
     groups = subscription_groups(symbols, args.index, args.chi_so_lenh)
     what = "sổ lệnh" if args.chi_so_lenh else "sổ lệnh, giá khớp, trần sàn, nước ngoài, chỉ số"
+    if not args.chi_so_lenh:
+        today = pd.Timestamp.now(tz=TZ).strftime("%Y-%m-%d")
+        try:
+            print(f"Đã lấy tham chiếu, trần, sàn của {rec.seed_reference(fetch_master(client, today), today, symbols)} mã.")
+        except SsiError as exc:
+            print(f"Không lấy được tham chiếu, trần, sàn ({exc}). Vẫn ghi tiếp, các ô đó để trống.")
     print(f"Đang ghi SSI ({what}; {args.index}, thanh {args.interval} giây) vào {db}. Ctrl+C để dừng.")
     try:
         asyncio.run(ssi_main(rec, client, groups, threading.Event()))

@@ -162,6 +162,56 @@ def test_each_topic_group_is_subscribed_separately(tmp_path, monkeypatch):
     assert rec_mod.subscription_groups(["FPT"], only_quotes=True) == [["quote.VN30@*"]]
 
 
+# ---------------------------------------------------------------- phát hiện từ luồng thật ngày 30/11/2026
+class MasterClient:
+    """Trả đúng dạng masterdata thật (hai trang)."""
+
+    def get(self, path, params):
+        assert path.endswith("/data/masterdata") and params["from"] == params["to"] == SD
+        rows = [[{"board": "HOSE", "symbol": "FPT", "tradingDate": SD, "ceiling": 47700, "floor": 41500, "refPrice": 44600}],
+                [{"board": "HOSE", "symbol": "VCB", "tradingDate": SD, "ceiling": 52600, "floor": 45800, "refPrice": 49200},
+                 {"board": "HNX", "symbol": "CAR", "tradingDate": SD, "ceiling": 133500, "floor": 109300, "refPrice": 0}]]
+        return {"data": rows[params["pageIndex"] - 1], "pagesCount": 2}
+
+
+def test_reference_prices_come_from_master_data_because_the_stream_sends_none(tmp_path):
+    master = ssi.fetch_master(MasterClient(), D)
+    assert master.set_index("symbol").loc["VCB", ["ref_px", "ceil_px", "floor_px"]].tolist() == [49200, 52600, 45800]
+    rec = recorder(tmp_path)
+    assert rec.seed_reference(master, D, ["FPT", "VCB", "HPG"]) == 2               # chỉ mã cần theo dõi, HPG không có thì bỏ
+    rec.tick(T(10, 0, 5))                                                          # chưa có tin nào: vẫn ghi trần sàn
+    rec.on_raw(trade(p="45100"), T(10, 0, 7))
+    rec.tick(T(10, 0, 10))
+    live = ssi.load_ssi_live(tmp_path / "m.db", D).set_index("symbol")
+    assert sorted(live.index) == ["FPT", "VCB"]
+    assert (live.loc["FPT", "last_px"], live.loc["FPT", "ref_px"], live.loc["FPT", "ceil_px"]) == (45100, 44600, 47700)
+    assert live.loc["VCB", "floor_px"] == 45800 and pd.isna(live.loc["VCB", "last_px"])
+
+
+def test_reference_of_another_day_is_not_used(tmp_path):
+    master = ssi.fetch_master(MasterClient(), D)
+    rec = recorder(tmp_path)
+    rec.seed_reference(master, "2026-11-27", ["FPT"])
+    rec.on_raw(trade(), T(10, 0, 3))
+    rec.tick(T(10, 0, 5))
+    row = ssi.load_ssi_live(tmp_path / "m.db", D).iloc[0]
+    assert pd.isna(row["ref_px"]) and row["last_px"] == 44600
+
+
+def test_trade_time_with_milliseconds_is_read(tmp_path):
+    rec = recorder(tmp_path)
+    rec.on_raw(trade(t=f"{SD} 10:52:12.515"), T(10, 52, 17))
+    rec.tick(T(10, 52, 20))
+    assert ssi.load_ssi_live(tmp_path / "m.db", D).iloc[0]["trade_ts"].startswith("2026-11-30T10:52:12.515")
+
+
+@pytest.mark.parametrize("hour,minute,shown", [(10, 53, "LO"), (13, 5, "LO"), (11, 45, "C"), (14, 50, "C")])
+def test_session_code_c_means_trading_only_during_continuous_hours(hour, minute, shown):
+    """SSI gửi ss="C" lúc 10:53 (đang khớp lệnh liên tục); bảng nhãn của NEO hiểu "C" là đóng cửa."""
+    ticks = pd.DataFrame([{**dict.fromkeys(ssi.SSI_TICK_COLUMNS, 1.0), "ts": T(hour, minute), "index_code": "VNINDEX", "session": "C"}])
+    assert so.ssi_live_cards(ticks, DAY).iloc[0]["status"] == shown
+
+
 # ---------------------------------------------------------------- trang
 def live_db(tmp_path, indexes=INDEXES):
     rec = recorder(tmp_path)

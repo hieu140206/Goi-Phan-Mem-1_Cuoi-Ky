@@ -125,6 +125,16 @@ def ssi_index_cards(index_daily: pd.DataFrame, minutes: pd.DataFrame, day: dt.da
     return out
 
 
+def _session_code(session: object, ts: pd.Timestamp) -> str:
+    """Mã phiên của SSI -> mã mà bảng nhãn dùng chung hiểu. SSI gửi "C" khi đang khớp lệnh liên tục (thấy thật 30/11/2026), còn
+    NEO dùng "C" cho đóng cửa; mã khác giữ nguyên, không đoán."""
+    code = str(session or "").upper()
+    t = ts.time()
+    if code == "C" and (dt.time(9, 15) <= t < dt.time(11, 30) or dt.time(13, 0) <= t < dt.time(14, 30)):
+        return "LO"
+    return code
+
+
 def ssi_live_cards(ticks: pd.DataFrame, day: dt.date) -> pd.DataFrame:
     """Thẻ chỉ số từ luồng trực tiếp: bản mới nhất của mỗi chỉ số; Thấp–Cao tính trên các điểm ĐÃ GHI trong ngày.
     Số mã tăng/giảm gồm trần/sàn như NEO; tất cả bằng 0 nghĩa là SSI không có (để trống)."""
@@ -144,7 +154,7 @@ def ssi_live_cards(ticks: pd.DataFrame, day: dt.date) -> pd.DataFrame:
             "index_code": code, "index_value": n("index_value"), "index_change": n("index_change"), "pct_change": n("index_pct"),
             "sum_volume": n("total_match") + n("total_deal"), "sum_value": n("total_match_value") + n("total_deal_value"),
             "advances": adv + ce, "no_change": flat, "declines": dec + fl, "ceilings": ce, "floors": fl,
-            "status": str(last["session"] or ""), "ts": last["ts"], "low": values.min(), "high": values.max(),
+            "status": _session_code(last["session"], last["ts"]), "ts": last["ts"], "low": values.min(), "high": values.max(),
         })
     return pd.DataFrame(rows)
 

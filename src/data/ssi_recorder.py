@@ -135,10 +135,13 @@ def message_day(t: object) -> str | None:
 
 
 def parse_src_time(t: object) -> pd.Timestamp | None:
-    try:
-        return pd.to_datetime(str(t), format="%Y/%m/%d %H:%M:%S").tz_localize(TZ)
-    except (ValueError, TypeError):
-        return None
+    """Giờ trong tin; tin khớp lệnh thật có thêm phần mili giây (10:52:12.515), sổ lệnh thì không."""
+    for fmt in ("%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M:%S.%f"):
+        try:
+            return pd.to_datetime(str(t), format=fmt).tz_localize(TZ)
+        except (ValueError, TypeError):
+            continue
+    return None
 
 
 class SsiBarRecorder:
@@ -159,6 +162,8 @@ class SsiBarRecorder:
         self.conn_seconds: list[float] = []
         self.live: dict[str, dict] = {}          # mã -> số trực tiếp mới nhất trong ngày (gộp trade, market, room)
         self.live_day: str | None = None
+        self.reference: dict[str, dict] = {}     # mã -> tham chiếu, trần, sàn của reference_day (từ masterdata)
+        self.reference_day: str | None = None
         self.indices: dict[str, dict] = {}       # mã chỉ số -> bản mới nhất
         self.index_changed: set[str] = set()
         self.stats: dict = {"channels": Counter(), "other_day": 0, "unit_suspect": 0,
@@ -238,6 +243,17 @@ class SsiBarRecorder:
             return float("nan")
         return x
 
+    def seed_reference(self, master: pd.DataFrame, day: str, symbols: list[str]) -> int:
+        """Nạp tham chiếu, trần, sàn (data.ssi.fetch_master) của `day` cho các mã đang theo dõi. Trả số mã có số."""
+        wanted = set(symbols)
+        self.reference, self.reference_day = {}, day
+        for r in master.itertuples(index=False):
+            if r.symbol in wanted:
+                row = {c: self._price(getattr(r, c)) for c in ("ref_px", "ceil_px", "floor_px")}
+                if not all(pd.isna(v) for v in row.values()):
+                    self.reference[r.symbol] = row
+        return len(self.reference)
+
     def _update_live(self, kind: str, topic: str, data: dict, now: pd.Timestamp) -> None:
         today = now.strftime("%Y-%m-%d")
         sent = message_day(data.get("t"))
@@ -289,12 +305,14 @@ class SsiBarRecorder:
         self.index_changed.add(code)
 
     def _write_live(self, slot: pd.Timestamp) -> None:
-        if self.live_day != slot.strftime("%Y-%m-%d"):
-            return
-        if self.live:
-            rows = [{**row, "day": self.live_day, "symbol": sym, "ts": slot} for sym, row in self.live.items()]
+        day = slot.strftime("%Y-%m-%d")
+        reference = self.reference if self.reference_day == day else {}
+        live = self.live if self.live_day == day else {}
+        symbols = sorted(set(reference) | set(live))
+        if symbols:                              # tin trần sàn từ luồng (nếu có) được ưu tiên hơn masterdata
+            rows = [{**reference.get(s, {}), **live.get(s, {}), "day": day, "symbol": s, "ts": slot} for s in symbols]
             save_ssi_live(pd.DataFrame(rows).reindex(columns=SSI_LIVE_COLUMNS), self.db_path)
-        if self.index_changed:
+        if self.live_day == day and self.index_changed:
             rows = [{**self.indices[c], "ts": slot, "index_code": c} for c in sorted(self.index_changed)]
             save_ssi_ticks(pd.DataFrame(rows).reindex(columns=SSI_TICK_COLUMNS), self.db_path)
             self.index_changed.clear()
