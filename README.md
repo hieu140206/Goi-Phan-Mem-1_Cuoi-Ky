@@ -52,7 +52,7 @@ chưa có chữ ký của pandas (xem nhật ký Code Integrity). Cách an toàn
 ## Chạy
 ```
 streamlit run src/app/app.py     # mở bảng điều khiển tại http://localhost:8501
-python -m pytest                 # chạy kiểm thử (472 bài, khoảng 2 phút)
+python -m pytest                 # chạy kiểm thử (487 bài, khoảng 2 phút)
 python scripts/run_live.py       # ngày giao dịch: ghi dữ liệu NEO (hỏi mật khẩu) và mở bảng điều khiển
 python scripts/validate_alerts.py   # kiểm chứng cảnh báo (chữ U, event study, độ nhạy ngưỡng), ghi vào report/kiem-chung/ (chỉ đọc market.db)
 python scripts/record_ssi.py     # cửa sổ riêng: ghi SSI (sổ lệnh, giá khớp, trần sàn, nước ngoài, chỉ số); dự phòng hoặc thay NEO
@@ -183,8 +183,10 @@ python scripts/check_ssi_live.py              # sau vài phút: kênh nào có t
   - Khớp lệnh (khối lượng, giá trị) của VN-Index và VN30 trùng; của HNX và UPCoM số trực tiếp thấp hơn dưới 1%.
   - **Giao dịch thỏa thuận trực tiếp thấp hơn số cuối ngày** (VN-Index 2.405 so với 2.878 tỷ đồng; HNX 20 so với 119 tỷ).
     Có thể do bản ghi cuối lúc 14:59:55 còn thỏa thuận vẫn tiếp tục, chưa xác nhận.
-- **Nhãn phiên chưa đúng:** SSI gửi mã phiên `C` suốt ngày và không gửi tin chỉ số lúc nghỉ trưa. Theo mã hiện tại thì lúc nghỉ trưa
-  trang vẫn ghi đang khớp lệnh, từ 14:30 (ATC) ghi "Đóng cửa". Chưa sửa.
+- **Nhãn phiên của số trực tiếp:** SSI gửi mã phiên `C` suốt ngày và không gửi tin chỉ số lúc nghỉ trưa, nên nhãn trên thẻ chỉ số được đọc
+  theo giờ hiện tại và giờ của từng sàn (mốc lấy từ mã phiên NEO ghi ngày 19 và 20/11): HOSE mở cửa ATO 9:00, nghỉ trưa 11:30, ATC 14:30,
+  thỏa thuận 14:45; HNX khớp từ 9:00, ATC 14:30, sau giờ 14:45; UPCoM khớp đến 15:00. Sửa tối 30/11, đã phát lại bản ghi 30/11, chưa
+  xem trên trang trong phiên đang chạy. Chưa xét ngày nghỉ hay lúc sàn tạm ngừng.
 - Đừng chạy hai bộ ghi SSI cùng lúc (ví dụ thêm `ghi_hang_ngay.py`): chưa rõ SSI có cho hai kết nối dùng chung khóa hay không.
 
 ## Bộ lọc cổ phiếu HOSE (gợi ý 2 của đề), logic ở `src/analytics/universe.py`, tham số ở `config.toml` mục `[universe]`
@@ -207,7 +209,7 @@ src/finance/    chỉ số thanh khoản (spread, độ sâu, mất cân bằng,
 src/analytics/  cảnh báo bất thường theo khung giờ (baseline.py), điểm rủi ro LRS, bộ lọc cổ phiếu toàn HOSE (universe.py)
 config.toml     MỌI hằng số và ngưỡng của phần phân tích (đọc bằng src/model_config.py; cần Python từ 3.11); ngày đặc biệt ở data/special_days.csv
 src/app/        bảng điều khiển Streamlit: app.py (cổng vào), 4 trang, shared.py (số liệu dùng chung), flipgrid*.py (bản đồ nhiệt thẻ lật)
-tests/          472 bài kiểm thử: hàm tính toán, làm sạch dữ liệu, lưu trữ, bộ ghi, SSI, gộp dữ liệu, bản đồ nhiệt
+tests/          487 bài kiểm thử: hàm tính toán, làm sạch dữ liệu, lưu trữ, bộ ghi, SSI, gộp dữ liệu, bản đồ nhiệt
 scripts/        ghi dữ liệu (ghi_hang_ngay, gop_va_day, run_live, record_rest, record_ws, record_ssi, fetch_ssi_candles, fetch_ssi_overview, check_ssi_live),
                 kiểm tra và đối chiếu (check_*, compare_ws_rest, fetch_ssi_history --check), dựng lại phiên từ dữ liệu gốc (restore_session),
                 xuất dữ liệu (export_web_data, export_data), tạo dữ liệu mô phỏng
@@ -265,7 +267,7 @@ NEO API (và SSI làm nguồn phụ) → thu thập (bộ ghi: `rest_recorder.py
 - Phiên SSI (12/11, 26/11, 27/11, 30/11): Chi tiết mã hiện giá và khối lượng từ tổng kết ngày của SSI nhưng trần, sàn và nước ngoài để trống; Bộ lọc không có các ngày này và không tính tỷ lệ hấp thụ; đây là phép so chéo nguồn, không tính vào các phiên đủ để kiểm chứng bằng NEO.
 - Giá đóng cửa SSI có dấu hiệu là giá điều chỉnh cổ tức ở một số ngày (xem mục Nguồn phụ SSI); giá SSI chỉ để hiển thị (Tổng quan và Chi tiết mã ở ngày NEO không ghi được), không dùng để tính điểm.
 - Dữ liệu SSI thời gian thực dùng khi ngày đó không có sổ lệnh NEO: bộ ghi `record_ssi.py` chạy ở cửa sổ riêng (không nằm trong `run_live.py`; `ghi_hang_ngay.py` mở sẵn).
-- Số trực tiếp mới kiểm trên một phiên (30/11, từ 10:52), chưa chạy bộ ghi từ trước 9:00. Nhãn phiên lúc nghỉ trưa và ATC chưa đúng;
+- Số trực tiếp mới kiểm trên một phiên (30/11, từ 10:52), chưa chạy bộ ghi từ trước 9:00. Nhãn phiên đọc theo giờ, không phải do SSI báo;
   giá trị thỏa thuận trực tiếp thấp hơn số cuối ngày (xem mục "Realtime bằng SSI").
   Bảng `ssi_live`, `ssi_index_ticks` không đưa lên web và `gop_va_day.py` không gộp từ thư mục ghi riêng.
 - Quy trình ghi hằng ngày chưa được chạy trọn một ngày với bước nạp số SSI; chưa biết lúc 15:05 SSI đã chốt đủ số hay chưa (có cảnh báo nếu thiếu).
