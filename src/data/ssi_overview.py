@@ -36,6 +36,13 @@ SSI_SUMMARY_CODES = {"VNINDEX": "VNINDEX", "VN30": "VN30", "HNXINDEX": "HNXINDEX
 SSI_OHLC_CODES = {"VNINDEX": "VNINDEX", "VN30": "VN30", "HNXINDEX": "HNXINDEX", "UPCOMINDEX": "HNXUpcomIndex"}
 INDEX_FRAME = "1m"                # khung nến của đường chỉ số trong ngày trong candles.db
 AFTER_CLOSE = dt.time(14, 45)     # sổ lệnh chỉ coi là cuối ngày khi thanh mới nhất từ 14:45
+# Giờ bắt đầu từng pha của mỗi sàn và mã phiên tương ứng, lấy theo mã NEO ghi trong bảng market_index ngày 19 và 20/11/2026.
+_HOSE_PHASES = (("09:00", "ATO"), ("09:15", "LO"), ("11:30", "L"), ("13:00", "LO"), ("14:30", "ATC"), ("14:45", "PT"), ("15:00", "C"))
+SESSION_PHASES = {
+    "VNINDEX": _HOSE_PHASES, "VN30": _HOSE_PHASES,
+    "HNXINDEX": (("09:00", "LO"), ("11:30", "L"), ("13:00", "LO"), ("14:30", "ATC"), ("14:45", "PLO"), ("15:00", "C")),
+    "UPCOMINDEX": (("09:00", "LO"), ("11:30", "L"), ("13:00", "LO"), ("15:00", "C")),
+}
 
 
 def ssi_overview_days(db_path: Path, neo_days: list[str]) -> list[str]:
@@ -125,17 +132,23 @@ def ssi_index_cards(index_daily: pd.DataFrame, minutes: pd.DataFrame, day: dt.da
     return out
 
 
-def _session_code(session: object, ts: pd.Timestamp) -> str:
-    """Mã phiên của SSI -> mã mà bảng nhãn dùng chung hiểu. SSI gửi "C" khi đang khớp lệnh liên tục (thấy thật 30/11/2026), còn
-    NEO dùng "C" cho đóng cửa; mã khác giữ nguyên, không đoán."""
+def _session_code(session: object, index_code: str, ts: pd.Timestamp, now: pd.Timestamp | None = None) -> str:
+    """Mã phiên của SSI -> mã mà bảng nhãn dùng chung hiểu. SSI gửi "C" suốt ngày (thấy thật 30/11/2026), còn NEO dùng "C" cho
+    đóng cửa, nên "C" của SSI được đọc theo giờ của sàn (SESSION_PHASES). Mã khác giữ nguyên, không đoán.
+    ts: giờ của số mới nhất. now: giờ hiện tại, để nghỉ trưa (SSI không gửi tin) vẫn ra đúng; now sang ngày khác thì đã đóng cửa."""
     code = str(session or "").upper()
-    t = ts.time()
-    if code == "C" and (dt.time(9, 15) <= t < dt.time(11, 30) or dt.time(13, 0) <= t < dt.time(14, 30)):
-        return "LO"
-    return code
+    if code != "C":
+        return code
+    when = ts
+    if now is not None and now > ts:
+        if now.date() != ts.date():
+            return "C"
+        when = now
+    clock = f"{when:%H:%M}"
+    return next((phase for start, phase in reversed(SESSION_PHASES[index_code]) if clock >= start), "PRE")
 
 
-def ssi_live_cards(ticks: pd.DataFrame, day: dt.date) -> pd.DataFrame:
+def ssi_live_cards(ticks: pd.DataFrame, day: dt.date, now: pd.Timestamp | None = None) -> pd.DataFrame:
     """Thẻ chỉ số từ luồng trực tiếp: bản mới nhất của mỗi chỉ số; Thấp–Cao tính trên các điểm ĐÃ GHI trong ngày.
     Số mã tăng/giảm gồm trần/sàn như NEO; tất cả bằng 0 nghĩa là SSI không có (để trống)."""
     rows = []
@@ -154,7 +167,7 @@ def ssi_live_cards(ticks: pd.DataFrame, day: dt.date) -> pd.DataFrame:
             "index_code": code, "index_value": n("index_value"), "index_change": n("index_change"), "pct_change": n("index_pct"),
             "sum_volume": n("total_match") + n("total_deal"), "sum_value": n("total_match_value") + n("total_deal_value"),
             "advances": adv + ce, "no_change": flat, "declines": dec + fl, "ceilings": ce, "floors": fl,
-            "status": _session_code(last["session"], last["ts"]), "ts": last["ts"], "low": values.min(), "high": values.max(),
+            "status": _session_code(last["session"], code, last["ts"], now), "ts": last["ts"], "low": values.min(), "high": values.max(),
         })
     return pd.DataFrame(rows)
 
@@ -261,15 +274,15 @@ def ssi_symbol_note(info: dict) -> str:
     return f"giá và khối lượng là tổng kết ngày của SSI, {book} {why}; giá trần, sàn và nước ngoài để trống"
 
 
-def load_ssi_overview(db_path: Path, candle_db: Path, day: dt.date) -> dict:
+def load_ssi_overview(db_path: Path, candle_db: Path, day: dt.date, now: pd.Timestamp | None = None) -> dict:
     """Mọi thứ trang Tổng quan cần cho một ngày SSI: cards, minutes, board, book_ts (giờ thanh sổ lệnh mới nhất), live
-    (True: ngày chưa có tổng kết, số lấy từ luồng trực tiếp)."""
+    (True: ngày chưa có tổng kết, số lấy từ luồng trực tiếp). now: giờ hiện tại, chỉ dùng cho nhãn phiên của số trực tiếp."""
     day_s = f"{day:%Y-%m-%d}"
     if day_s not in _summary_days(db_path):
         ticks = load_ssi_ticks(Path(db_path), day_s)
         book = ssi_last_book(db_path, day)
         board = ssi_board(book, live_as_daily(load_ssi_live(Path(db_path), day_s), day), day, blank_stale=False)
-        return {"cards": ssi_live_cards(ticks, day), "minutes": ticks[["ts", "index_code", "index_value"]], "board": board,
+        return {"cards": ssi_live_cards(ticks, day, now), "minutes": ticks[["ts", "index_code", "index_value"]], "board": board,
                 "book_ts": book["ts"].max() if not book.empty else None, "live": True}
     minutes = load_index_minutes(candle_db, day)
     cards = ssi_index_cards(load_ssi_index(Path(db_path)), minutes, day)

@@ -154,7 +154,7 @@ def load_ssi_days(path: str, version: float, neo_days: tuple[str, ...]) -> list[
 @st.cache_data(show_spinner=False)
 def load_ssi_page(path: str, version: float, candle_version: float, day_str: str) -> tuple[dict, pd.DataFrame]:
     """Số SSI của một ngày NEO không ghi được, và sổ lệnh VN30 theo phút (làm sạch như NEO) để vẽ độ sâu."""
-    data = load_ssi_overview(Path(path), CANDLE_DB, pd.Timestamp(day_str).date())
+    data = load_ssi_overview(Path(path), CANDLE_DB, pd.Timestamp(day_str).date(), now=pd.Timestamp.now(tz=TZ))
     minute, _ = normalize_quotes(load_ssi_minute_quotes(Path(path), [day_str]))
     minute, _ = filter_continuous(minute)
     return data, add_liquidity_metrics(minute)
@@ -326,7 +326,7 @@ def _cards_block(day, market_json: dict, live: bool) -> None:
     """4 thẻ chỉ số. Ở chế độ Trực tiếp khối này tự chạy lại mỗi 5 giây và đọc lại chỉ số của ngày từ cơ sở dữ liệu;
     phần còn lại của trang chỉ chạy lại khi bộ ghi ghi thêm sổ lệnh/bảng giá (mỗi phút)."""
     if is_ssi and ssi_live and live:
-        fresh = load_ssi_overview(db_path, CANDLE_DB, day)
+        fresh = load_ssi_overview(db_path, CANDLE_DB, day, now=pd.Timestamp.now(tz=TZ))
         idx_now, cards_now = fresh["minutes"], fresh["cards"]
     else:
         idx_now = load_market_index(db_path, f"{day:%Y-%m-%d}") if live and not is_ssi else idx

@@ -205,11 +205,42 @@ def test_trade_time_with_milliseconds_is_read(tmp_path):
     assert ssi.load_ssi_live(tmp_path / "m.db", D).iloc[0]["trade_ts"].startswith("2026-11-30T10:52:12.515")
 
 
-@pytest.mark.parametrize("hour,minute,shown", [(10, 53, "LO"), (13, 5, "LO"), (11, 45, "C"), (14, 50, "C")])
-def test_session_code_c_means_trading_only_during_continuous_hours(hour, minute, shown):
-    """SSI gửi ss="C" lúc 10:53 (đang khớp lệnh liên tục); bảng nhãn của NEO hiểu "C" là đóng cửa."""
-    ticks = pd.DataFrame([{**dict.fromkeys(ssi.SSI_TICK_COLUMNS, 1.0), "ts": T(hour, minute), "index_code": "VNINDEX", "session": "C"}])
-    assert so.ssi_live_cards(ticks, DAY).iloc[0]["status"] == shown
+def session_card(index_code, ts, session="C", now=None):
+    ticks = pd.DataFrame([{**dict.fromkeys(ssi.SSI_TICK_COLUMNS, 1.0), "ts": ts, "index_code": index_code, "session": session}])
+    return so.ssi_live_cards(ticks, DAY, now=now).iloc[0]["status"]
+
+
+@pytest.mark.parametrize("index_code,hour,minute,shown", [
+    ("VNINDEX", 8, 55, "PRE"), ("VNINDEX", 9, 5, "ATO"), ("VNINDEX", 9, 15, "LO"), ("VNINDEX", 10, 53, "LO"), ("VNINDEX", 11, 30, "L"),
+    ("VNINDEX", 13, 0, "LO"), ("VNINDEX", 14, 30, "ATC"), ("VNINDEX", 14, 45, "PT"), ("VNINDEX", 15, 0, "C"), ("VN30", 14, 35, "ATC"),
+    ("HNXINDEX", 9, 5, "LO"), ("HNXINDEX", 14, 35, "ATC"), ("HNXINDEX", 14, 50, "PLO"),
+    ("UPCOMINDEX", 14, 35, "LO"), ("UPCOMINDEX", 14, 50, "LO"), ("UPCOMINDEX", 15, 0, "C")])
+def test_session_code_c_is_read_from_each_exchange_timetable(index_code, hour, minute, shown):
+    """SSI gửi ss="C" suốt ngày (thấy thật 30/11/2026), còn bảng nhãn hiểu "C" là đóng cửa. Giờ đổi pha của từng sàn lấy theo mã
+    phiên NEO ghi ngày 19 và 20/11/2026."""
+    assert session_card(index_code, T(hour, minute)) == shown
+
+
+def test_session_follows_the_clock_when_the_stream_goes_quiet():
+    """Nghỉ trưa SSI không gửi tin chỉ số: bản cuối 11:29:55 nhưng lúc 12:00 phải là nghỉ trưa."""
+    last = T(11, 29, 55)
+    assert session_card("VNINDEX", last) == "LO"
+    assert session_card("VNINDEX", last, now=T(12, 0)) == "L"
+    assert session_card("VNINDEX", last, now=last - pd.Timedelta(seconds=30)) == "LO"      # đồng hồ chậm hơn dữ liệu: theo dữ liệu
+    assert session_card("VNINDEX", last, now=last + pd.Timedelta(days=1)) == "C"           # xem lại ngày cũ: đã đóng cửa
+
+
+def test_other_session_codes_are_kept_as_sent():
+    assert session_card("VNINDEX", T(12, 0), session="ATO") == "ATO"
+
+
+def test_live_overview_takes_the_clock_for_the_session(tmp_path):
+    rec = recorder(tmp_path)
+    for code in INDEXES:
+        rec.on_raw(summary(code, ss="C"), T(10, 0, 3))                    # mã phiên SSI gửi thật
+    rec.tick(T(10, 0, 5))
+    data = so.load_ssi_overview(tmp_path / "m.db", tmp_path / "khong-co.db", DAY, now=T(12, 0))
+    assert set(data["cards"]["status"]) == {"L"}
 
 
 # ---------------------------------------------------------------- trang
